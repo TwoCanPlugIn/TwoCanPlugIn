@@ -49,6 +49,7 @@
 // 2.2 - 20/03/2023 - Fix PGN  127251 (ROT) - forgot to convert to minutes, 
 // Fix PGN 129038 (AIS Class A) - incorrect scale factor for ROT, Fix PGN 129810 (AIS Class B Static) - Append GPS Fixing Device
 // 2.21 - 10/07/2024 - Fix AIS transceiverInformation (Garmin anomaly)
+// 2.22 - 22/07/2024 - Add PGN 129799 Radio Frequency, Mode and Power
 // Outstanding Features: 
 // 1. Rewrite/Port Adapter drivers to C++
 //
@@ -808,7 +809,7 @@ void TwoCanDevice::RaiseEvent(wxString sentence) {
 // Checks whether a frame is a single frame message or multiframe Fast Packet message
 bool TwoCanDevice::IsFastMessage(const CanHeader header) {
 	static const unsigned int nmeafastMessages[] = { 65240, 126208, 126464, 126996, 126998, 127233, 127237, 127489, 127496, 127506, 128275, 129029, 129038, \
-	129039, 129040, 129041, 129284, 129285, 129540, 129793, 129794, 129795, 129797, 129798, 129801, 129802, 129808, 129809, 129810, 130065, 130074, 130323, \
+	129039, 129040, 129041, 129284, 129285, 129540, 129793, 129794, 129795, 129797, 129798, 129799, 129801, 129802, 129808, 129809, 129810, 130065, 130074, 130323, \
 	130577, 130820, 130822, 130824 };
 	for (size_t i = 0; i < sizeof(nmeafastMessages)/sizeof(unsigned int); i++) {
 		if (nmeafastMessages[i] == header.pgn) {
@@ -1543,6 +1544,12 @@ void TwoCanDevice::ParseMessage(const CanHeader header, const byte *payload) {
 		}
 		break;
 		
+	case 129799: // Radio Frequency,Mode and Power
+		if (supportedPGN & FLAGS_DSC) {
+			result = DecodePGN129799(payload, &nmeaSentences);
+		}
+		break;
+
 	case 129801: // Addressed Safety Related Message
 		if (supportedPGN & FLAGS_AIS) {
 			result = DecodePGN129801(payload, &nmeaSentences);
@@ -4476,7 +4483,75 @@ bool TwoCanDevice::DecodePGN129798(const byte *payload, std::vector<wxString> *n
 		return FALSE;
 	}
 }
-	
+
+// Decode PGN 129799 Radio Frequency, Mode and Power
+bool TwoCanDevice::DecodePGN129799(const byte* payload, std::vector<wxString>* nmeaSentences) {
+	if (payload != NULL) {
+
+		// Eg. 156800000 (is the frequency for VHF 16)
+		unsigned int rxFrequency;
+		rxFrequency = payload[0] | (payload[1] << 8) | (payload[2] << 16) | (payload[3] << 24);
+
+		unsigned int txFrequency;
+		txFrequency = payload[4] | (payload[5] << 8) | (payload[6] << 16) | (payload[7] << 24);
+
+		// If the HM is 0,1,2 it is a HF radio with the TM, M, H, T & U digits indicating the frequency in multiples of 100Hz. 
+		// Eg. 130770 indicates 13077 Khz
+		// If the HM is 3, the other digits indicate a HF channel.
+		// Eg. 300401 indicates HF channel 401
+		// If the HM is 4 it indicates a HF radio but a frequency using 7 digits in multiples of 10Hz.
+		// If the HM is 9, it indicates a VHF radio. The last 3 digits (with leading zero) are the channel.
+		// The third digit indicates whether ship or share station is used as simplex frequency
+		// Eg. 900016 or 9000M2 are examples for VHF
+		wxString channel;
+		for (size_t i = 0; i < 6; i++) {
+			channel.append(1, payload[8 + i]);
+		}
+
+
+		// BUG BUG How to convert from the power value to one of
+		// Watts - Maps to 0 (Standby), 1 (Low Power) 9 (High Power), For VHF could be either 1 or 25 Watts
+		byte power;
+		power = payload[14];
+
+		// BUG BUG How to map mode to one of. Is it similar to the DSC usage, 
+		// d = F3E / G3E simplex, telephone 
+		// e = F3E / G3E duplex, telephone
+		// m = J3E, telephone 
+		// o = H3E, telephone
+		// q = F1B / J2B FEC NBDP, Telex / teleprinter
+		// s = F1B / J2B ARQ NBDP, Telex / teleprinter
+		// t = F1B / J2B receive only, teleprinter / DSC
+		// w = F1B/J2B, teleprinter/DSC
+		// x = A1A Morse, tape recorder
+		// { = A1A Morse, Morse key/head set
+		// | = F1C/F2C/F3C, FAX-machine 
+		// null for no information
+		unsigned short mode;
+		mode = payload[15] | (payload[16] << 8);
+
+		unsigned short bandwidth;
+		bandwidth = payload[17] | (payload[18] << 8);
+
+		// Not fully implemented, and no idea why we would want to convert this in anycase.
+		// nmeaSentences->push_back(wxString::Format("$IIFSI,%d,%d,%d,%d ", txFrequency, rxFrequency, power, mode));
+		// nmeaSentences->push_back(wxString::Format("$IIFSI,%s,%s,%d,%d", channel, channel, power, mode));
+		// Could always send it to a compatible radio to set the frequency & power !!
+#ifndef NDEBUG
+		wxLogMessage(_T("TwoCan Device, PGN 129799, Tx Frequency: %d"), txFrequency);
+		wxLogMessage(_T("TwoCan Device, PGN 129799, RX Frequency: %d"), rxFrequency);
+		wxLogMessage(_T("TwoCan Device, PGN 129799, Channel: %s"), channel);
+		wxLogMessage(_T("TwoCan Device, PGN 129799, Power: %d"), power);
+		wxLogMessage(_T("TwoCan Device, PGN 129799, Mode: %d"), mode);
+		wxLogMessage(_T("TwoCan Device, PGN 129799, Bandwidth: %d"), bandwidth);
+#endif
+		return TRUE;
+	}
+	else {
+		return FALSE;
+	}
+}
+
 //	Decode PGN 129801 AIS Addressed Safety Related Message
 // AIS Message Type 12
 bool TwoCanDevice::DecodePGN129801(const byte *payload, std::vector<wxString> *nmeaSentences) {
