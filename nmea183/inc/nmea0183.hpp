@@ -116,6 +116,7 @@
 #include "vdm.hpp"
 #include "vhw.hpp"
 #include "vlw.hpp"
+#include "vwr.hpp"
 //#include "VPW.hpp"
 //#include "VTG.hpp"
 #include "wcv.hpp"
@@ -208,6 +209,7 @@ class NMEA0183
    VLW Vlw;
    //VPW Vpw;
    VTG Vtg;
+   VWR Vwr;
    WCV Wcv;
    //WNC Wnc;
    WPL Wpl;

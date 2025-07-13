@@ -41,6 +41,8 @@ TwoCanEncoder::TwoCanEncoder(wxEvtHandler *handler) {
 
 TwoCanEncoder::~TwoCanEncoder(void) {
 	delete aisDecoder;
+	dseTimer->Unbind(wxEVT_TIMER, &TwoCanEncoder::OnDseTimerExpired, this);
+	delete dseTimer;
 }
 
 void TwoCanEncoder::RaiseEvent(int pgn, std::vector<byte> *data) {
@@ -680,6 +682,24 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 			if (nmeaParser.Parse()) {
 				if (!(supportedPGN & FLAGS_MWV)) {
 				
+					if (EncodePGN130306(&nmeaParser, &payload)) {
+						header.pgn = 130306;
+						FragmentFastMessage(&header, &payload, canMessages);
+					}
+				}
+				return TRUE;
+			}
+			else {
+				wxLogMessage(_T("TwoCan Encoder Parse Error, %s: %s"), sentence, nmeaParser.ErrorMessage);
+			}
+			return FALSE;
+		}
+
+		// VWR Wind relative to Vessel
+		else if (nmeaParser.LastSentenceIDReceived == _T("VWR")) {
+			if (nmeaParser.Parse()) {
+				if (!(supportedPGN & FLAGS_MWV)) {
+
 					if (EncodePGN130306(&nmeaParser, &payload)) {
 						header.pgn = 130306;
 						FragmentFastMessage(&header, &payload, canMessages);
@@ -1536,7 +1556,7 @@ bool TwoCanEncoder::EncodePGN126992(const NMEA0183 *parser, std::vector<byte> *n
 
 			n2kMessage->push_back(sequenceId);
 
-			wxDateTime epochTime((time_t)0);
+			wxDateTime epoch((time_t)0);
 			wxDateTime now;
 		
 			// BUG BUG should add the date time parser to NMEA 183....
@@ -1545,7 +1565,7 @@ bool TwoCanEncoder::EncodePGN126992(const NMEA0183 *parser, std::vector<byte> *n
 			parser->Rmc.Date.Mid(0,2), parser->Rmc.Date.Mid(2,2), parser->Rmc.Date.Mid(4,2),
 	 		parser->Rmc.UTCTime.Mid(0,2), parser->Rmc.UTCTime.Mid(2,2), parser->Rmc.UTCTime.Mid(4,2)));
 
-			wxTimeSpan dateDiff = now - epochTime;
+			wxTimeSpan dateDiff = now - epoch;
 
 			unsigned short daysSinceEpoch = dateDiff.GetDays();
 			unsigned int secondsSinceMidnight = ((dateDiff.GetSeconds() - (daysSinceEpoch * 86400)).GetValue()) * 10000;
@@ -1567,14 +1587,14 @@ bool TwoCanEncoder::EncodePGN126992(const NMEA0183 *parser, std::vector<byte> *n
 	else if (parser->LastSentenceIDParsed == _T("ZDA")) {
 		n2kMessage->push_back(sequenceId);
 
-		wxDateTime epochTime((time_t)0);
+		wxDateTime epoch((time_t)0);
 		wxDateTime now;
 
 		now.ParseDateTime(wxString::Format(_T("%s/%s/20%s %s:%s:%s"), 
 		parser->Zda.Day, parser->Zda.Month, parser->Zda.Year,
 		parser->Zda.UTCTime.Mid(0,2), parser->Zda.UTCTime.Mid(2,2), parser->Zda.UTCTime.Mid(4,2)));
 
-		wxTimeSpan dateDiff = now - epochTime;
+		wxTimeSpan dateDiff = now - epoch;
 
 		unsigned short daysSinceEpoch = dateDiff.GetDays();
 		unsigned int secondsSinceMidnight = ((dateDiff.GetSeconds() - (daysSinceEpoch * 86400)).GetValue()) * 10000;
@@ -1625,7 +1645,7 @@ bool TwoCanEncoder::EncodePGN126992(const NMEA0183 *parser, std::vector<byte> *n
 	else if (parser->LastSentenceIDParsed == _T("GGA")) {
 		n2kMessage->push_back(sequenceId);
 
-		wxDateTime epochTime((time_t)0);
+		wxDateTime epoch((time_t)0);
 
 		// GGA sentence only has utc time, not date, so assume today
 		wxDateTime now = wxDateTime::Now();
@@ -1633,7 +1653,7 @@ bool TwoCanEncoder::EncodePGN126992(const NMEA0183 *parser, std::vector<byte> *n
 		now.SetMinute(std::atoi(parser->Gga.UTCTime.Mid(2,2)));
 		now.SetSecond(std::atoi(parser->Gga.UTCTime.Mid(4,2)));
 		
-		wxTimeSpan dateDiff = now - epochTime;
+		wxTimeSpan dateDiff = now - epoch;
 
 		unsigned short daysSinceEpoch = dateDiff.GetDays();
 		unsigned int secondsSinceMidnight = ((dateDiff.GetSeconds() - (daysSinceEpoch * 86400)).GetValue()) * 10000;
@@ -1682,9 +1702,9 @@ bool TwoCanEncoder::EncodePGN127233(const NMEA0183 *parser, std::vector<byte> *n
 		byte positionSource = parser->Mob.PositionReference;
 		n2kMessage->push_back((positionSource & 0x07) | 0xFE);
 
-		wxDateTime epochTime((time_t)0);
+		wxDateTime epoch((time_t)0);
 		wxDateTime now = wxDateTime::Now();
-		wxTimeSpan diff = now - epochTime;
+		wxTimeSpan diff = now - epoch;
 
 		unsigned short daysSinceEpoch = diff.GetDays();
 		unsigned int secondsSinceMidnight = (unsigned int)(diff.GetSeconds().ToLong() - (diff.GetDays() * 24 * 60 * 60)) * 10000;
@@ -1755,7 +1775,7 @@ bool TwoCanEncoder::EncodePGN127245(const NMEA0183 *parser, std::vector<byte> *n
 			n2kMessage->push_back(0xFF); // angleOrder (2 bytes)
 			n2kMessage->push_back(0xFF);
 
-			short position = 1000 * DEGREES_TO_RADIANS(parser->Rsa.Starboard);
+			short position = 10000 * DEGREES_TO_RADIANS(parser->Rsa.Starboard);
 			n2kMessage->push_back(position & 0xFF);
 			n2kMessage->push_back((position >> 8) & 0xFF);
 
@@ -1767,7 +1787,7 @@ bool TwoCanEncoder::EncodePGN127245(const NMEA0183 *parser, std::vector<byte> *n
 			n2kMessage->push_back(0xFF); // angleOrder (2 bytes)
 			n2kMessage->push_back(0xFF);
 
-			short position = 1000 * DEGREES_TO_RADIANS(parser->Rsa.Port);
+			short position = 10000 * DEGREES_TO_RADIANS(parser->Rsa.Port);
 			n2kMessage->push_back(position & 0xFF);
 			n2kMessage->push_back((position >> 8) & 0xFF);
 
@@ -1900,10 +1920,10 @@ bool TwoCanEncoder::EncodePGN127258(const NMEA0183 *parser, std::vector<byte> *n
 		byte variationSource = 1; // 0 = Manual, 1 = Automatic Chart 
 		n2kMessage->push_back(variationSource & 0x0F);
 
-		wxDateTime epochTime((time_t)0);
+		wxDateTime epoch((time_t)0);
 		wxDateTime now = wxDateTime::Now();
 
-		wxTimeSpan dateDiff = now - epochTime;
+		wxTimeSpan dateDiff = now - epoch;
 
 		unsigned short daysSinceEpoch = dateDiff.GetDays();
 		n2kMessage->push_back(daysSinceEpoch & 0xFF);
@@ -2089,10 +2109,10 @@ bool TwoCanEncoder::EncodePGN128275(const NMEA0183 *parser, std::vector<byte> *n
 	n2kMessage->clear();
 
 	if (parser->LastSentenceIDParsed == _T("VLW")) {
-		wxDateTime epochTime((time_t)0);
+		wxDateTime epoch((time_t)0);
 		wxDateTime now = wxDateTime::Now();
 
-		wxTimeSpan dateDiff = now - epochTime;
+		wxTimeSpan dateDiff = now - epoch;
 
 		unsigned short daysSinceEpoch = dateDiff.GetDays();
 		unsigned int secondsSinceMidnight = ((dateDiff.GetSeconds() - (daysSinceEpoch * 86400)).GetValue()) * 10000;
@@ -2239,11 +2259,112 @@ bool TwoCanEncoder::EncodePGN129029(const NMEA0183 *parser, std::vector<byte> *n
 		unsigned short daysSinceEpoch;
 		unsigned int secondsSinceMidnight;
 	
-		wxDateTime epochTime((time_t)0);
+		wxDateTime epoch((time_t)0);
 		wxDateTime now;
 
 		now.ParseDateTime(parser->Gga.UTCTime);
-		wxTimeSpan dateDiff = now - epochTime;
+
+		wxTimeSpan dateDiff = now - epoch;
+
+		daysSinceEpoch = dateDiff.GetDays();
+		secondsSinceMidnight = (dateDiff.GetSeconds() - (daysSinceEpoch * 86400)).GetValue();
+
+		n2kMessage->push_back(daysSinceEpoch & 0xFF);
+		n2kMessage->push_back((daysSinceEpoch >> 8) & 0xFF);
+
+		n2kMessage->push_back(secondsSinceMidnight & 0xFF);
+		n2kMessage->push_back((secondsSinceMidnight >> 8) & 0xFF);
+		n2kMessage->push_back((secondsSinceMidnight >> 16) & 0xFF);
+		n2kMessage->push_back((secondsSinceMidnight >> 24) & 0xFF);
+
+		std::int64_t latitude = (int)(parser->Gga.Position.Latitude.Latitude * 1e16);
+		if (parser->Gga.Position.Latitude.Northing == South) {
+			latitude = -latitude;
+		}
+		n2kMessage->push_back(latitude & 0xFF);
+		n2kMessage->push_back((latitude >> 8) & 0xFF);
+		n2kMessage->push_back((latitude >> 16) & 0xFF);
+		n2kMessage->push_back((latitude >> 24) & 0xFF);
+		n2kMessage->push_back((latitude >> 32) & 0xFF);
+		n2kMessage->push_back((latitude >> 40) & 0xFF);
+		n2kMessage->push_back((latitude >> 48) & 0xFF);
+		n2kMessage->push_back((latitude >> 56) & 0xFF);
+
+		std::int64_t longitude = (int)(parser->Gga.Position.Longitude.Longitude * 1e16);
+		if (parser->Gga.Position.Longitude.Easting == West) {
+			longitude = -longitude;
+		}
+		n2kMessage->push_back(longitude & 0xFF);
+		n2kMessage->push_back((longitude >> 8) & 0xFF);
+		n2kMessage->push_back((longitude >> 16) & 0xFF);
+		n2kMessage->push_back((longitude >> 24) & 0xFF);
+		n2kMessage->push_back((longitude >> 32) & 0xFF);
+		n2kMessage->push_back((longitude >> 40) & 0xFF);
+		n2kMessage->push_back((longitude >> 48) & 0xFF);
+		n2kMessage->push_back((longitude >> 56) & 0xFF);
+
+		std::int64_t altitude = parser->Gga.AntennaAltitudeMeters * 1e6;
+
+		n2kMessage->push_back(altitude & 0xFF);
+		n2kMessage->push_back((altitude >> 8) & 0xFF);
+		n2kMessage->push_back((altitude >> 16) & 0xFF);
+		n2kMessage->push_back((altitude >> 24) & 0xFF);
+		n2kMessage->push_back((altitude >> 32) & 0xFF);
+		n2kMessage->push_back((altitude >> 40) & 0xFF);
+		n2kMessage->push_back((altitude >> 48) & 0xFF);
+		n2kMessage->push_back((altitude >> 56) & 0xFF);
+
+		n2kMessage->push_back((parser->Gga.GPSQuality << 4) & 0xF0);
+
+		//fixIntegrity;
+		n2kMessage->push_back(1 & 0x03);
+
+		n2kMessage->push_back(parser->Gga.NumberOfSatellitesInUse);
+
+		unsigned short hDOP = 100 * parser->Gga.HorizontalDilutionOfPrecision;
+		n2kMessage->push_back(hDOP & 0xFF);
+		n2kMessage->push_back((hDOP >> 8) & 0xFF);
+
+		//PDOP
+		n2kMessage->push_back(0xFF);
+		n2kMessage->push_back(0xFF);
+
+		unsigned short geoidalSeparation = 100 * parser->Gga.GeoidalSeparationMeters;
+		n2kMessage->push_back(geoidalSeparation & 0xFF);
+		n2kMessage->push_back((geoidalSeparation >> 8) & 0xFF);
+
+		// BUG BUG How to determine the correct number of reference stations
+		// GGA only provides 1 (or perhaps none ?)
+		// possibly check if parser->Gga.DifferentialReferenceStationID is NaN
+
+		n2kMessage->push_back(1);
+
+		unsigned short referenceStationType = 0; //0 = GPS
+		unsigned short referenceStationID = parser->Gga.DifferentialReferenceStationID;
+		unsigned short referenceStationAge = parser->Gga.AgeOfDifferentialGPSDataSeconds;
+
+		n2kMessage->push_back(((referenceStationType << 4) & 0xF0) | (referenceStationID & 0x0F));
+		n2kMessage->push_back((referenceStationID >> 4) & 0xFF);
+		n2kMessage->push_back(referenceStationAge & 0xFF);
+		n2kMessage->push_back((referenceStationAge >> 8) & 0xFF);
+
+		return TRUE;
+	}
+
+	else if (parser->LastSentenceIDParsed == _T("GLL")) {
+
+		n2kMessage->push_back(sequenceId);
+
+		unsigned short daysSinceEpoch;
+		unsigned int secondsSinceMidnight;
+
+		wxDateTime epoch;
+		epoch.ParseDateTime("00:00:00 01-01-1970");
+
+		wxDateTime now;
+
+		now.ParseDateTime(parser->Gga.UTCTime);
+		wxTimeSpan dateDiff = now - epoch;
 
 		daysSinceEpoch = dateDiff.GetDays();
 		secondsSinceMidnight = (dateDiff.GetSeconds() - (daysSinceEpoch * 86400)).GetValue();
@@ -2337,14 +2458,14 @@ bool TwoCanEncoder::EncodePGN129033(const NMEA0183 *parser, std::vector<byte> *n
 	if (parser->LastSentenceIDParsed == _T("ZDA")) {
 		n2kMessage->clear();
 
-		wxDateTime epochTime((time_t)0);
+		wxDateTime epoch((time_t)0);
 		wxDateTime now;
 
 		now.ParseDateTime(wxString::Format(_T("%d/%d/20%d %s:%s:%s"), 
 			parser->Zda.Day, parser->Zda.Month, parser->Zda.Year,
 	 		parser->Zda.UTCTime.Mid(0,2), parser->Zda.UTCTime.Mid(2,2), parser->Zda.UTCTime.Mid(4,2)));
 
-		wxTimeSpan dateDiff = now - epochTime;
+		wxTimeSpan dateDiff = now - epoch;
 
 		unsigned short daysSinceEpoch = dateDiff.GetDays();
 		unsigned int secondsSinceMidnight = ((dateDiff.GetSeconds() - (daysSinceEpoch * 86400)).GetValue()) * 10000;
@@ -2518,37 +2639,56 @@ bool TwoCanEncoder::EncodePGN129283(const NMEA0183 *parser, std::vector<byte> *n
 //$--BOD, x.x, T, x.x, M, c--c, c--c*hh<CR><LF>
 //$--WCV, x.x, N, c--c, a*hh<CR><LF>
 
-// Not sure of this use case, as it implies there is already a chartplotter on board
-bool TwoCanEncoder::EncodePGN129284(const NMEA0183 *parser, std::vector<byte> *n2kMessage) {
+// Generated when OpenCPN is navigating to a waypoint or following a route
+bool TwoCanEncoder::EncodePGN129284(const NMEA0183* parser, std::vector<byte>* n2kMessage) {
+
 	n2kMessage->clear();
 
 	if (parser->LastSentenceIDParsed == _T("RMB")) {
 
 		if (parser->Rmb.IsDataValid == NTrue) {
-	
+
 			n2kMessage->push_back(sequenceId);
 
-			unsigned short distance = 100 * parser->Rmb.RangeToDestinationNauticalMiles/ CONVERT_METRES_NAUTICAL_MILES;
+			unsigned int distance = 100 * (parser->Rmb.RangeToDestinationNauticalMiles / CONVERT_METRES_NAUTICAL_MILES);
 			n2kMessage->push_back(distance & 0xFF);
 			n2kMessage->push_back((distance >> 8) & 0xFF);
-		
+			n2kMessage->push_back((distance >> 16) & 0xFF);
+			n2kMessage->push_back((distance >> 24) & 0xFF);
+
 			byte bearingRef = HEADING_TRUE;
 
 			byte perpendicularCrossed = 0;
-	
+
 			byte circleEntered = parser->Rmb.IsArrivalCircleEntered == NTrue ? 1 : 0;
 
 			byte calculationType = 0;
-	
-			n2kMessage->push_back(bearingRef | (perpendicularCrossed << 2) | (circleEntered << 4) | (calculationType << 6));
 
-			wxDateTime epochTime((time_t)0);
-			wxDateTime now = wxDateTime::Now();
-			
-			wxTimeSpan diff = now - epochTime;
+			n2kMessage->push_back((bearingRef & 0x03) | ((perpendicularCrossed << 2) & 0x0C) |
+				((circleEntered << 4) & 0x30) | ((calculationType << 6) & 0xC0));
 
-			unsigned short daysSinceEpoch = diff.GetDays();
-			unsigned int secondsSinceMidnight = ((diff.GetSeconds() - (daysSinceEpoch * 86400)).GetValue()) * 10000;
+			unsigned short daysSinceEpoch;
+			unsigned int secondsSinceMidnight;
+
+			if (parser->Rmb.DestinationClosingVelocityKnots != 0) {
+
+				// Calculate time to destination in seconds
+				unsigned int voyageSeconds = 3600 * (parser->Rmb.RangeToDestinationNauticalMiles / parser->Rmb.DestinationClosingVelocityKnots);
+				unsigned short voyageDays = (voyageSeconds / 86400);
+
+				std::time_t epochSeconds = std::time(0);
+				daysSinceEpoch = static_cast<unsigned short>(epochSeconds / 86400);
+				secondsSinceMidnight = static_cast<unsigned int>(epochSeconds - (daysSinceEpoch * 86400));
+
+				// Add the Days & Seconds on voyage
+				daysSinceEpoch += voyageDays;
+				secondsSinceMidnight += (voyageSeconds - (voyageDays * 86400));
+				secondsSinceMidnight *= 1000;
+			}
+			else {
+				daysSinceEpoch = USHRT_MAX;
+				secondsSinceMidnight = UINT_MAX;
+			}
 
 			n2kMessage->push_back(secondsSinceMidnight & 0xFF);
 			n2kMessage->push_back((secondsSinceMidnight >> 8) & 0xFF);
@@ -2562,22 +2702,22 @@ bool TwoCanEncoder::EncodePGN129284(const NMEA0183 *parser, std::vector<byte> *n
 			n2kMessage->push_back(bearingOrigin & 0xFF);
 			n2kMessage->push_back((bearingOrigin >> 8) & 0xFF);
 
-			unsigned short bearingPosition = 1000 * DEGREES_TO_RADIANS(parser->Rmb.BearingToDestinationDegreesTrue);
+			unsigned short bearingPosition = 10000 * DEGREES_TO_RADIANS(parser->Rmb.BearingToDestinationDegreesTrue);
 			n2kMessage->push_back(bearingPosition & 0xFF);
 			n2kMessage->push_back((bearingPosition >> 8) & 0xFF);
 
 			wxString originWaypointId = parser->Rmb.From;
 			// BUG BUG Need to get the waypointId
-			n2kMessage->push_back(0xFF);
-			n2kMessage->push_back(0xFF);
-			n2kMessage->push_back(0xFF);
-			n2kMessage->push_back(0xFF);
+			n2kMessage->push_back(0x01);
+			n2kMessage->push_back(0x00);
+			n2kMessage->push_back(0x00);
+			n2kMessage->push_back(0x00);
 
 			wxString destinationWaypointId = parser->Rmb.To;
-			n2kMessage->push_back(0xFF);
-			n2kMessage->push_back(0xFF);
-			n2kMessage->push_back(0xFF);
-			n2kMessage->push_back(0xFF);
+			n2kMessage->push_back(0x02);
+			n2kMessage->push_back(0x00);
+			n2kMessage->push_back(0x00);
+			n2kMessage->push_back(0x00);
 
 			int latitude = parser->Rmb.DestinationPosition.Latitude.Latitude * 1e7;
 			if (parser->Rmb.DestinationPosition.Latitude.Northing == NORTHSOUTH::South) {
@@ -2587,7 +2727,7 @@ bool TwoCanEncoder::EncodePGN129284(const NMEA0183 *parser, std::vector<byte> *n
 			n2kMessage->push_back((latitude >> 8) & 0xFF);
 			n2kMessage->push_back((latitude >> 16) & 0xFF);
 			n2kMessage->push_back((latitude >> 24) & 0xFF);
-			
+
 			int longitude = parser->Rmb.DestinationPosition.Longitude.Longitude * 1e7;
 			if (parser->Rmb.DestinationPosition.Longitude.Easting == EASTWEST::West) {
 				longitude = -longitude;
@@ -2598,14 +2738,14 @@ bool TwoCanEncoder::EncodePGN129284(const NMEA0183 *parser, std::vector<byte> *n
 			n2kMessage->push_back((longitude >> 16) & 0xFF);
 			n2kMessage->push_back((longitude >> 24) & 0xFF);
 
-			unsigned short waypointClosingVelocity = 100 * parser->Rmb.DestinationClosingVelocityKnots/CONVERT_MS_KNOTS;
+			unsigned short waypointClosingVelocity = 100 * (parser->Rmb.DestinationClosingVelocityKnots / CONVERT_MS_KNOTS);
 			n2kMessage->push_back(waypointClosingVelocity & 0xFF);
 			n2kMessage->push_back((waypointClosingVelocity >> 8) & 0xFF);
-		
+
 			return TRUE;
 		}
 	}
-	
+
 	return FALSE;
 }
 
@@ -3022,10 +3162,10 @@ bool TwoCanEncoder::EncodePGN129808(const NMEA0183 *parser, std::vector<byte> *n
 		}
 
 		// We'll just use now as the date & time of receipt
-		wxDateTime epochTime((time_t)0);
+		wxDateTime epoch((time_t)0);
 		wxDateTime now = wxDateTime::Now();
 
-		wxTimeSpan diff = now - epochTime;
+		wxTimeSpan diff = now - epoch;
 
 		unsigned short daysSinceEpoch = diff.GetDays();
 		unsigned int secondsSinceMidnight = ((diff.GetSeconds() - (daysSinceEpoch * 86400)).GetValue()) * 10000;
@@ -3177,6 +3317,32 @@ bool TwoCanEncoder::EncodePGN130306(const NMEA0183 *parser, std::vector<byte> *n
 
 		return TRUE;
 	}
+	else if (parser->LastSentenceIDParsed == _T("VWR")) {
+
+		n2kMessage->push_back(sequenceId);
+
+		unsigned short windSpeed = (unsigned short)(100 * parser->Vwr.WindSpeedms);
+
+		n2kMessage->push_back(windSpeed & 0xFF);
+		n2kMessage->push_back((windSpeed >> 8) & 0xFF);
+
+		unsigned short windAngle;
+		if (parser->Vwr.DirectionOfWind == LEFTRIGHT::Left) {
+			windAngle = (unsigned short)(10000 * DEGREES_TO_RADIANS(360 - parser->Vwr.WindDirectionMagnitude));
+		}
+		else {
+			windAngle = (unsigned short)(10000 * DEGREES_TO_RADIANS(parser->Vwr.WindDirectionMagnitude));
+		}
+		n2kMessage->push_back(windAngle & 0xFF);
+		n2kMessage->push_back((windAngle >> 8) & 0xFF);
+
+		byte windReference = WIND_REFERENCE_APPARENT;
+
+		n2kMessage->push_back(windReference & 0x07);
+
+		return TRUE;
+	}
+
 	return FALSE;	
 }
 
