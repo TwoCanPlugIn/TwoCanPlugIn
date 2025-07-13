@@ -48,6 +48,7 @@
 // 2.12 - 15/11/2022 - Fix PGN 127245 Rudder Instance
 // 2.2 - 20/03/2023 - Fix PGN  127251 (ROT) - forgot to convert to minutes, 
 // Fix PGN 129038 (AIS Class A) - incorrect scale factor for ROT, Fix PGN 129810 (AIS Class B Static) - Append GPS Fixing Device
+// 2.21 - 10/07/2024 - Fix AIS transceiverInformation (Garmin anomaly)
 // Outstanding Features: 
 // 1. Rewrite/Port Adapter drivers to C++
 //
@@ -3291,8 +3292,8 @@ bool TwoCanDevice::DecodePGN129038(const byte *payload, std::vector<wxString> *n
 		AISInsertInteger(binaryData, 149, 19, communicationState);
 
 		// Send a single VDM sentence, note no fillbits nor a sequential message Id
-		
-		if (transceiverInformation & 0x04) {
+		// 0 = Rx ChannelA, 1 = Rx Channel B, 2 = Tx Channel A, 3 = Tx Channel B, 4 = Ownship Not Broadcast
+		if ((transceiverInformation == 2) || (transceiverInformation == 3) || (transceiverInformation == 4)) {
 			nmeaSentences->push_back(wxString::Format("!AIVDO,1,1,,%c,%s,0", aisChannel, AISEncodePayload(binaryData)));
 		} 
 		else {
@@ -3409,7 +3410,7 @@ bool TwoCanDevice::DecodePGN129039(const byte *payload, std::vector<wxString> *n
 		
 		// Send a single VDM sentence, note no fillbits nor a sequential message Id
 		
-		if (transceiverInformation & 0x04) {
+		if ((transceiverInformation == 2) || (transceiverInformation == 3) || (transceiverInformation == 4)) {
 			nmeaSentences->push_back(wxString::Format("!AIVDO,1,1,,%c,%s,0", aisChannel, AISEncodePayload(binaryData)));
 		}
 		else {
@@ -3549,7 +3550,7 @@ bool TwoCanDevice::DecodePGN129040(const byte *payload, std::vector<wxString> *n
 
 		for (int i = 0; i < numberOfVDMMessages; i++) {
 			if (i == numberOfVDMMessages -1) { // This is the last message
-				if (transceiverInformation & 0x04) {
+				if ((transceiverInformation == 2) || (transceiverInformation == 3) || (transceiverInformation == 4)) {
 					nmeaSentences->push_back(wxString::Format("!AIVDO,%d,%d,%d,%c,%s,0", numberOfVDMMessages, i, AISsequentialMessageId, aisChannel, encodedVDMMessage.Mid(i * 28, encodedVDMMessage.size() - (i * 28))));
 				}
 				else {
@@ -3557,7 +3558,7 @@ bool TwoCanDevice::DecodePGN129040(const byte *payload, std::vector<wxString> *n
 				}
 			}
 			else {
-				if (transceiverInformation & 0x04) {
+				if ((transceiverInformation == 2) || (transceiverInformation == 3) || (transceiverInformation == 4)) {
 					nmeaSentences->push_back(wxString::Format("!AIVDO,%d,%d,%d,%c,%s,0", numberOfVDMMessages, i, AISsequentialMessageId, aisChannel, encodedVDMMessage.Mid(i * 28, 28)));
 				}
 				else {
@@ -3709,7 +3710,7 @@ bool TwoCanDevice::DecodePGN129041(const byte *payload, std::vector<wxString> *n
 		}
 		
 		wxString encodedVDMMessage = AISEncodePayload(binaryData);
-		if (transceiverInformation & 0x04) {
+		if ((transceiverInformation == 2) || (transceiverInformation == 3) || (transceiverInformation == 4)) {
 			nmeaSentences->push_back(wxString::Format("!AIVDO,%d,%d,,%c,%s,%d", 1, 1, aisChannel, encodedVDMMessage, fillBits));
 		}
 		else {
@@ -3722,7 +3723,7 @@ bool TwoCanDevice::DecodePGN129041(const byte *payload, std::vector<wxString> *n
 
 		for (int i = 0; i < numberOfVDMMessages; i++) {
 			if (i == numberOfVDMMessages -1) { // This is the last message
-				if (transceiverInformation & 0x04) {
+				if ((transceiverInformation == 2) || (transceiverInformation == 3) || (transceiverInformation == 4)) {
 					nmeaSentences->push_back(wxString::Format("!AIVDO,%d,%d,%d,%c,%s,0", numberOfVDMMessages, i, AISsequentialMessageId, aisChannel, encodedVDMMessage.Mid(i * 28, encodedVDMMessage.size() - (i * 28))));
 				}
 				else {
@@ -3730,7 +3731,7 @@ bool TwoCanDevice::DecodePGN129041(const byte *payload, std::vector<wxString> *n
 				}
 			}
 			else {
-				if (transceiverInformation & 0x04) {
+				if ((transceiverInformation == 2) || (transceiverInformation == 3) || (transceiverInformation == 4)) {
 					nmeaSentences->push_back(wxString::Format("!AIVDO,%d,%d,%d,%c,%s,0", numberOfVDMMessages, i, AISsequentialMessageId, aisChannel, encodedVDMMessage.Mid(i * 28, 28)));
 				}
 				else {
@@ -4226,7 +4227,7 @@ bool TwoCanDevice::DecodePGN129793(const byte * payload, std::vector<wxString> *
 		
 		// Send a single VDM sentence, note no fillbits nor a sequential message Id
 		
-		if (transceiverInformation & 0x04) {
+		if ((transceiverInformation == 2) || (transceiverInformation == 3) || (transceiverInformation == 4)) {
 			nmeaSentences->push_back(wxString::Format("!AIVDO,1,1,,%c,%s,0", aisChannel, AISEncodePayload(binaryData)));
 		}
 		else {
@@ -4346,7 +4347,7 @@ bool TwoCanDevice::DecodePGN129794(const byte *payload, std::vector<wxString> *n
 		wxString encodedVDMMessage = AISEncodePayload(binaryData);
 		
 		// Send VDM message in two NMEA183 sentences
-		if (transceiverInformation & 0x04) {
+		if ((transceiverInformation == 2) || (transceiverInformation == 3) || (transceiverInformation == 4)) {
 			nmeaSentences->push_back(wxString::Format("!AIVDO,2,1,%d,%c,%s,0", AISsequentialMessageId, aisChannel, encodedVDMMessage.Mid(0,35).c_str()));
 			nmeaSentences->push_back(wxString::Format("!AIVDO,2,2,%d,%c,%s,2", AISsequentialMessageId, aisChannel, encodedVDMMessage.Mid(35,36).c_str()));
 		}
@@ -4462,7 +4463,7 @@ bool TwoCanDevice::DecodePGN129798(const byte *payload, std::vector<wxString> *n
 		AISInsertInteger(binaryData, 149, 19, communicationState);
 		
 		// Send a single VDM sentence, note no fillbits nor a sequential message Id
-		if (transceiverInformation & 0x04) {
+		if ((transceiverInformation == 2) || (transceiverInformation == 3) || (transceiverInformation == 4)) {
 			nmeaSentences->push_back(wxString::Format("!AIVDO,1,1,,%c,%s,0", aisChannel, AISEncodePayload(binaryData)));
 		}
 		else {
@@ -4549,7 +4550,7 @@ bool TwoCanDevice::DecodePGN129801(const byte *payload, std::vector<wxString> *n
 
 		for (int i = 0; i < numberOfVDMMessages; i++) {
 			if (i == numberOfVDMMessages -1) { // This is the last message
-				if (transceiverInformation & 0x04) {
+				if ((transceiverInformation == 2) || (transceiverInformation == 3) || (transceiverInformation == 4)) {
 					nmeaSentences->push_back(wxString::Format("!AIVDO,%d,%d,%d,%c,%s,%d", numberOfVDMMessages, i, AISsequentialMessageId, aisChannel, encodedVDMMessage.Mid(i * 28, encodedVDMMessage.size() - (i * 28)),fillBits));
 				}
 				else {
@@ -4557,7 +4558,7 @@ bool TwoCanDevice::DecodePGN129801(const byte *payload, std::vector<wxString> *n
 				}
 			}
 			else {
-				if (transceiverInformation & 0x04) {
+				if ((transceiverInformation == 2) || (transceiverInformation == 3) || (transceiverInformation == 4)) {
 					nmeaSentences->push_back(wxString::Format("!AIVDO,%d,%d,%d,%c,%s,0", numberOfVDMMessages, i, AISsequentialMessageId, aisChannel, encodedVDMMessage.Mid(i * 28, 28)));
 				}
 				else {
@@ -4649,7 +4650,7 @@ bool TwoCanDevice::DecodePGN129802(const byte *payload, std::vector<wxString> *n
 		else {
 			for (int i = 0; i < numberOfVDMMessages; i++) {
 				if (i == numberOfVDMMessages - 1) { // Is this the last message, if so append number of fillbits as appropriate
-					if (transceiverInformation & 0x04) {
+					if ((transceiverInformation == 2) || (transceiverInformation == 3) || (transceiverInformation == 4)) {
 						nmeaSentences->push_back(wxString::Format("!AIVDO,%d,%d,%d,%c,%s,%d", numberOfVDMMessages, i, AISsequentialMessageId, aisChannel, encodedVDMMessage.Mid(i * 28, 28), fillBits));
 					}
 					else {
@@ -4657,7 +4658,7 @@ bool TwoCanDevice::DecodePGN129802(const byte *payload, std::vector<wxString> *n
 					}
 				}
 				else {
-					if (transceiverInformation & 0x04) {
+					if ((transceiverInformation == 2) || (transceiverInformation == 3) || (transceiverInformation == 4)) {
 						nmeaSentences->push_back(wxString::Format("!AIVDO,%d,%d,%d,%c,%s,0", numberOfVDMMessages, i, AISsequentialMessageId, aisChannel, encodedVDMMessage.Mid(i * 28, 28)));
 					}
 					else {
@@ -4964,7 +4965,7 @@ bool TwoCanDevice::DecodePGN129809(const byte *payload, std::vector<wxString> *n
 		}
 		
 		// Send a single VDM sentence, note no sequential message Id		
-		if (transceiverInformation & 0x04) {		
+		if ((transceiverInformation == 2) || (transceiverInformation == 3) || (transceiverInformation == 4)) {
 			nmeaSentences->push_back(wxString::Format("!AIVDO,1,1,,%c,%s,%d", aisChannel, AISEncodePayload(binaryData), fillBits));
 		}
 		else {
@@ -5055,7 +5056,7 @@ bool TwoCanDevice::DecodePGN129810(const byte *payload, std::vector<wxString> *n
 		AISInsertInteger(binaryData, 166, 2, 0); //spare
 		
 		// Send a single VDM sentence, note no fillbits nor a sequential message Id
-		if (transceiverInformation & 0x04) {
+		if ((transceiverInformation == 2) || (transceiverInformation == 3) || (transceiverInformation == 4)) {
 			nmeaSentences->push_back(wxString::Format("!AIVDO,1,1,,%c,%s,0", aisChannel, AISEncodePayload(binaryData)));
 		}
 		else {
