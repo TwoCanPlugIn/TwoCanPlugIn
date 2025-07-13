@@ -33,7 +33,6 @@
 
 #include "twocanencoder.h"
 
-
 TwoCanEncoder::TwoCanEncoder(wxEvtHandler *handler) {
 	eventHandlerAddress = handler;
 	aisDecoder = new TwoCanAis();
@@ -103,88 +102,38 @@ void TwoCanEncoder::OnDseTimerExpired(wxEvent &event) {
 // Create a date given just the current time. Used for NMEA Sentences that only have a time component
 void TwoCanEncoder::ParseTime(const wxString timeString, unsigned short* days, unsigned int* seconds) {
 
-	// Assume today
-	std::time_t epochSeconds = std::time(0);
-
-	// Days since epoch
-	*days = static_cast<unsigned short>(epochSeconds / 86400);
-
 	// Parse the time string from a NMEA sentence, usually something like 192745.00
-	unsigned int hour = std::atoi(timeString.SubString(0, 2));
-	unsigned int minute = std::atoi(timeString.SubString(2, 2));
-	*seconds = (std::atoi(timeString.SubString(4, 2)) +
-		(minute * 60) + (hour * 3600)) * 10000;
-}
 
-// BUG BUG Duplicated code from twocandevice.cpp. Should refactor & deduplicate
-void TwoCanEncoder::FragmentFastMessage(CanHeader *header, std::vector<byte> *payload, std::vector<CanMessage> *canMessages) {
-	size_t payloadLength = payload->size();
-	std::vector<byte> data;
-	CanMessage message;
-	message.header = *header;
+	// Initialize to now
+	std::time_t now = std::time(0);
+	std::tm* my_tm = std::localtime(&now);
 
-	// Fragment a fast message into a sequence of singleframe messages
-	if (payloadLength > 8) {
-	
-		// The first frame
-		// BUG BUG should maintain a map of sequential ID's for each PGN
-		byte sid = 0;
-		data.push_back(sid);
-		data.push_back(payloadLength);
-		for (std::vector<byte>::iterator it = payload->begin(); it != payload->begin() +6; ++it) {
-    		data.push_back(*it);
-		}
-	
-		message.payload = data;
-		canMessages->push_back(message);
+	// Parse the hour
+	my_tm->tm_hour = std::atoi(timeString.SubString(0, 2));
 
-		sid += 1;
-	
-		// Intermediate frames
-		int iterations;
-		iterations = (int)((payloadLength - 6) / 7);	
-		for (int i = 0; i < iterations; i++) {
-			data.clear();
+	// Minutes (0-59)
+	my_tm->tm_min = std::atoi(timeString.SubString(2, 2));
 
-			data.push_back(sid);
+	// Seconds (0-59)
+	my_tm->tm_sec = std::atoi(timeString.SubString(2, 2));
 
-			for (std::vector<unsigned char>::iterator it = payload->begin() + 6 + (i *7); it != payload->begin() + 13 + (i *7); ++it) {
-        		data.push_back(*it);
-    		}
+	// No DST Offset
+	my_tm->tm_isdst = -1;
 
-			message.payload = data;
-			canMessages->push_back(message);
-		
-			sid += 1;
-		}
-	
-		// Any remaining frames ?
-		int remainingBytes;
-		remainingBytes = (payloadLength - 6) % 7;
-		if (remainingBytes > 0) {
-			data.clear();
+	// Convert tm back to time_t (seconds since epoch)
 
-			data.push_back(sid);
-				
-    		for (std::vector<unsigned char>::iterator it = payload->end() - remainingBytes; it != payload->end(); ++it) {
-        		data.push_back(*it);
-    		}
+#if defined (__WXMSW__) 
+	now = _mkgmtime(my_tm);
+#endif
 
-			// fill any unused bytes with 0xFF
-	    	for (int i = 0; i < (7-remainingBytes); i++) {
-        		data.push_back(0xFF);
-    		}
-	
-			message.payload = data;
-			canMessages->push_back(message);
-		}
-	}
-	// Not a fast message, just a single frame message
-	else {
-		message.payload = *payload;
-		canMessages->push_back(message);
-	}
-	
+#if (defined (__APPLE__) && defined (__MACH__)) || defined (__LINUX__)
+	now = timegm(my_tm);
+#endif
+
+	// Calculate the number of days since epoch (integer division)
+	*days = static_cast<unsigned short>(now / 86400);
+	*seconds = static_cast<unsigned int>((now - (*days * 86400)) * 10000);
+
 }
 
 bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *canMessages) {
@@ -295,7 +244,7 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 				if (!(supportedPGN & FLAGS_DPT)) {
 					if (EncodePGN128267(&nmeaParser, &payload)) {
 						header.pgn = 128267;
-						FragmentFastMessage(&header, &payload, canMessages);
+						TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 					}
 				}
 				return TRUE;
@@ -312,7 +261,7 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 				if (!(supportedPGN & FLAGS_DPT)) {
 					if (EncodePGN128267(&nmeaParser, &payload)) {
 						header.pgn = 128267;
-						FragmentFastMessage(&header, &payload, canMessages);
+						TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 					}
 				}
 				return TRUE;
@@ -329,7 +278,7 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 				if (!(supportedPGN & FLAGS_DSC)) {
 					if (EncodePGN129808(&nmeaParser, &payload)) {
 						header.pgn = 129808;
-						FragmentFastMessage(&header, &payload, canMessages);
+						TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 					}
 				}
 				return TRUE;
@@ -360,7 +309,7 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 						dseTimer->Stop();
 						// Transmit the completed PGN 129808 message
 						header.pgn = 129808;
-						FragmentFastMessage(&header, &dscPayload, canMessages);
+						TwoCanUtils::FragmentFastMessage(header, dscPayload, canMessages);
 						return TRUE;
 					}
 				}
@@ -393,12 +342,12 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 				if (!(supportedPGN & FLAGS_GGA)) {
 					if (EncodePGN129025(&nmeaParser, &payload)) {
 						header.pgn = 129025;
-						FragmentFastMessage(&header, &payload, canMessages);
+						TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 					}
 
 					if (EncodePGN129029(&nmeaParser, &payload)) {
 						header.pgn = 129029;
-						FragmentFastMessage(&header, &payload, canMessages);
+						TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 					}
 				}
 
@@ -423,12 +372,7 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 				if (!(supportedPGN & FLAGS_GLL)) {
 					if (EncodePGN129025(&nmeaParser, &payload)) {
 						header.pgn = 129025;
-						FragmentFastMessage(&header, &payload, canMessages);
-					}
-
-					if (EncodePGN129029(&nmeaParser, &payload)) {
-						header.pgn = 129029;
-						FragmentFastMessage(&header, &payload, canMessages);
+						TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 					}
 				}
 				return TRUE;
@@ -453,12 +397,12 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 					
 					if (EncodePGN129025(&nmeaParser, &payload)) {
 						header.pgn = 129025;
-						FragmentFastMessage(&header, &payload, canMessages);
+						TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 					}
 
 					if (EncodePGN129029(&nmeaParser, &payload)) {
 						header.pgn = 129029;
-						FragmentFastMessage(&header, &payload, canMessages);
+						TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 					}
 				}
 
@@ -476,12 +420,12 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 				if (!(supportedPGN & FLAGS_GGA)) {
 					if (EncodePGN129029(&nmeaParser, &payload)) {
 						header.pgn = 129029;
-						FragmentFastMessage(&header, &payload, canMessages);
+						TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 					}
 					
 					//if (EncodePGN129539(&nmeaParser, &payload)) {
 					//	header.pgn = 129539;
-					//	FragmentFastMessage(&header, &payload, canMessages);
+					//	TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 					//}
 				}
 				return TRUE;
@@ -498,7 +442,7 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 				if (!(supportedPGN & FLAGS_GGA)) {
 					if (EncodePGN129540(&nmeaParser, &payload)) {
 						header.pgn = 129540;
-						FragmentFastMessage(&header, &payload, canMessages);
+						TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 					}
 				}
 				return TRUE;
@@ -515,17 +459,17 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 				if (!(supportedPGN & FLAGS_HDG)) {
 					if (EncodePGN127250(&nmeaParser, &payload)) {
 						header.pgn = 127250;
-						FragmentFastMessage(&header, &payload, canMessages);
+						TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 					}
 				
 					if (EncodePGN127258(&nmeaParser, &payload)) {
 						header.pgn = 127258;
-						FragmentFastMessage(&header, &payload, canMessages);
+						TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 					}
 
 					if (EncodePGN130577(&nmeaParser, &payload)) {
 						header.pgn = 130577;
-						FragmentFastMessage(&header, &payload, canMessages);
+						TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 					}
 				}
 					
@@ -544,12 +488,12 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 				
 					if (EncodePGN127250(&nmeaParser, &payload)) {
 						header.pgn = 127250;
-						FragmentFastMessage(&header, &payload, canMessages);
+						TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 					}
 
 					if (EncodePGN130577(&nmeaParser, &payload)) {
 						header.pgn = 130577;
-						FragmentFastMessage(&header, &payload, canMessages);
+						TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 					}
 				}
 				return TRUE;
@@ -567,12 +511,12 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 			
 					if (EncodePGN127250(&nmeaParser, &payload)) {
 						header.pgn = 127250;
-						FragmentFastMessage(&header, &payload, canMessages);
+						TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 					}
 				
 					if (EncodePGN130577(&nmeaParser, &payload)) {
 						header.pgn = 130577;
-						FragmentFastMessage(&header, &payload, canMessages);
+						TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 					}
 				}
 				return TRUE;
@@ -590,7 +534,7 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 
 					if (EncodePGN127233(&nmeaParser, &payload)) {
 						header.pgn = 127233;
-						FragmentFastMessage(&header, &payload, canMessages);
+						TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 					}
 				}
 				return TRUE;
@@ -608,12 +552,12 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 	
 					if (EncodePGN130310(&nmeaParser, &payload)) {
 						header.pgn = 130310;
-						FragmentFastMessage(&header, &payload, canMessages);
+						TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 					}
 
 					if (EncodePGN130311(&nmeaParser, &payload)) {
 						header.pgn = 130311;
-						FragmentFastMessage(&header, &payload, canMessages);
+						TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 					}
 				}
 				return TRUE;
@@ -631,7 +575,7 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 				
 					if (EncodePGN130306(&nmeaParser, &payload)) {
 						header.pgn = 130306;
-						FragmentFastMessage(&header, &payload, canMessages);
+						TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 					}
 				}
 				return TRUE;
@@ -649,7 +593,7 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 
 					if (EncodePGN130306(&nmeaParser, &payload)) {
 						header.pgn = 130306;
-						FragmentFastMessage(&header, &payload, canMessages);
+						TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 					}
 				}
 				return TRUE;
@@ -667,7 +611,7 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 		
 					if (EncodePGN130306(&nmeaParser, &payload)) {
 						header.pgn = 130306;
-						FragmentFastMessage(&header, &payload, canMessages);
+						TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 					}
 				}
 				return TRUE;
@@ -688,7 +632,7 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 				if (!(supportedPGN & FLAGS_NAV)) {
 					if (EncodePGN129284(&nmeaParser, &payload)) {
 						header.pgn = 129284;
-						FragmentFastMessage(&header, &payload, canMessages);
+						TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 					}
 				}
 				return TRUE;
@@ -705,48 +649,48 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 				if (!(supportedPGN & FLAGS_ZDA)) {
 					if (EncodePGN126992(&nmeaParser, &payload)) {
 						header.pgn = 126992;
-						FragmentFastMessage(&header, &payload, canMessages);
+						TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 					}
 
 					if (EncodePGN129033(&nmeaParser, &payload)) {
 						header.pgn = 129033;
-						FragmentFastMessage(&header, &payload, canMessages);
+						TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 					}
 				}
 
 				//if (EncodePGN127250(&nmeaParser, &payload)) {
 				//	header.pgn = 127250;
-				//	FragmentFastMessage(&header, &payload, canMessages);
+				//	TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 				//}
 
 				//if (EncodePGN127258(&nmeaParser, &payload)) {
 				//	header.pgn = 127258;
-				//	FragmentFastMessage(&header, &payload, canMessages);
+				//	TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 				//}
 
 				if (!(supportedPGN & FLAGS_GGA)) {
 					if (EncodePGN129025(&nmeaParser, &payload)) {
 						header.pgn = 129025;
-						FragmentFastMessage(&header, &payload, canMessages);
+						TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 					}
 				}
 				
 				if (!(supportedPGN & FLAGS_VTG)) {
 					if (EncodePGN129026(&nmeaParser, &payload)) {
 						header.pgn = 129026;
-						FragmentFastMessage(&header, &payload, canMessages);
+						TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 					}
 				}
 
 				//if (EncodePGN129029(&nmeaParser, &payload)) {
 				//	header.pgn = 129029;
-				//	FragmentFastMessage(&header, &payload, canMessages);
+				//	TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 				//}
 
 
 				//if (EncodePGN130577(&nmeaParser, &payload)) {
 				//	header.pgn = 130577;
-				//	FragmentFastMessage(&header, &payload, canMessages);
+				//	TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 				//}
 				return TRUE;
 			}
@@ -762,7 +706,7 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 				if (!(supportedPGN & FLAGS_ROT)) {
 					if (EncodePGN127251(&nmeaParser, &payload)) {
 						header.pgn = 127251;
-						FragmentFastMessage(&header, &payload, canMessages);
+						TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 					}
 				}
 				return TRUE;
@@ -779,7 +723,7 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 				if (!(supportedPGN & FLAGS_ENG)) {
 					if (EncodePGN127488(&nmeaParser, &payload)) {
 						header.pgn = 127488;
-						FragmentFastMessage(&header, &payload, canMessages);
+						TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 					}
 				}
 				return TRUE;
@@ -797,7 +741,7 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 			
 					if (EncodePGN127245(&nmeaParser, &payload)) {
 						header.pgn = 127245;
-						FragmentFastMessage(&header, &payload, canMessages);
+						TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 					}
 				}
 				return TRUE;
@@ -839,7 +783,7 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 			if (nmeaParser.Parse()) {
 				if (!(supportedPGN & FLAGS_AIS)) {				
 					if (aisDecoder->ParseAisMessage(nmeaParser.Vdm, &payload, &header.pgn)) {
-						FragmentFastMessage(&header, &payload, canMessages);
+						TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 					}
 				}
 				return TRUE;
@@ -869,7 +813,7 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 				// BUG BUG What Flags ??
 				if (EncodePGN130577(&nmeaParser, &payload)) {
 					header.pgn = 130577;
-					FragmentFastMessage(&header, &payload, canMessages);
+					TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 				}
 				return TRUE;
 			}
@@ -885,13 +829,13 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 				if (!(supportedPGN & FLAGS_VHW)) {
 					if (EncodePGN128259(&nmeaParser, &payload) == TRUE) {
 						header.pgn = 128259;
-						FragmentFastMessage(&header, &payload, canMessages);
+						TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 					}
 				}
 				if (!(supportedPGN & FLAGS_HDG)) {
 					if (EncodePGN127250(&nmeaParser, &payload) == TRUE) {
 						header.pgn = 127250;
-						FragmentFastMessage(&header, &payload, canMessages);
+						TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 					}
 				}
 				return TRUE;
@@ -908,7 +852,7 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 				if (!(supportedPGN & FLAGS_VHW)) {
 					if (EncodePGN128275(&nmeaParser, &payload)) {
 						header.pgn = 128275;
-						FragmentFastMessage(&header, &payload, canMessages);
+						TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 					}
 				}
 				return TRUE;
@@ -925,12 +869,12 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 				if (!(supportedPGN & FLAGS_VTG)) {
 					if (EncodePGN129026(&nmeaParser, &payload)) {
 						header.pgn = 129026;
-						FragmentFastMessage(&header, &payload, canMessages);
+						TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 					}
 
 					if (EncodePGN130577(&nmeaParser, &payload)) {
 						header.pgn = 130577;
-						FragmentFastMessage(&header, &payload, canMessages);
+						TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 					}
 				}
 				return TRUE;				
@@ -971,7 +915,7 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 				if ((!(supportedPGN & FLAGS_RTE)) || (enableWaypoint == TRUE)) {
 					if (EncodePGN130074(&nmeaParser, &payload)) {
 						header.pgn = 130074;
-						FragmentFastMessage(&header, &payload, canMessages);
+						TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 					}
 
 				}
@@ -1011,7 +955,7 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 								}
 								if (EncodePGN127257(yaw, pitch, roll, &payload)) {
 									header.pgn = 127257;
-									FragmentFastMessage(&header, &payload, canMessages);
+									TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 								}
 							
 							}
@@ -1029,7 +973,7 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 
 								if (engineInstance != -1) {
 
-									if (nmeaParser.Xdr.TransducerInfo[i].TransducerName.StartsWith(_T("ENGINE#"), &remainingString)) {
+									if (nmeaParser.Xdr.TransducerInfo[i].TransducerName.MakeUpper().StartsWith(_T("ENGINE#"), &remainingString)) {
 
 										payload.push_back(engineInstance);
 
@@ -1085,7 +1029,7 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 										payload.push_back(engineTorque & 0xFF);
 
 										header.pgn = 127489;
-										FragmentFastMessage(&header, &payload, canMessages);
+										TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 									}
 								}
 							
@@ -1103,7 +1047,7 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 
 								if (engineInstance != -1) {
 								
-									if (nmeaParser.Xdr.TransducerInfo[i].TransducerName.StartsWith(_T("ENGINE#"), &remainingString)) {
+									if (nmeaParser.Xdr.TransducerInfo[i].TransducerName.MakeUpper().StartsWith(_T("ENGINE#"), &remainingString)) {
 										
 										// BUG BUG duplicating code for PGN 127488
 										payload.push_back(engineInstance);
@@ -1121,7 +1065,7 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 										payload.push_back((engineTrim >> 8) & 0xFF);
 
 										header.pgn = 127488;
-										FragmentFastMessage(&header, &payload, canMessages);
+										TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 									}
 								}						
 							}
@@ -1139,7 +1083,7 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 
 								if (engineInstance != -1) {
 
-									if (nmeaParser.Xdr.TransducerInfo[i].TransducerName.StartsWith(_T("ENGINE#"), &remainingString)) {
+									if (nmeaParser.Xdr.TransducerInfo[i].TransducerName.MakeUpper().StartsWith(_T("ENGINE#"), &remainingString)) {
 										
 										// BUG BUG duplicating code for PGN 127488
 										payload.push_back(engineInstance);
@@ -1158,10 +1102,10 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 										payload.push_back((engineTrim >> 8) & 0xFF);
 
 										header.pgn = 127488;
-										FragmentFastMessage(&header, &payload, canMessages);
+										TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 									}
 								
-									if (nmeaParser.Xdr.TransducerInfo[i].TransducerName.StartsWith(_T("ENGINEOIL#"), &remainingString)) {
+									if (nmeaParser.Xdr.TransducerInfo[i].TransducerName.MakeUpper().StartsWith(_T("ENGINEOIL#"), &remainingString)) {
 
 										payload.push_back(engineInstance);
 
@@ -1217,7 +1161,7 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 										payload.push_back(engineTorque & 0xFF);
 
 										header.pgn = 127489;
-										FragmentFastMessage(&header, &payload, canMessages);
+										TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 									}
 								}						
 							}
@@ -1235,7 +1179,7 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 
 								if (batteryInstance != -1) {
 
-									if (nmeaParser.Xdr.TransducerInfo[i].TransducerName.StartsWith(_T("BATTERY#"), &remainingString)) {
+									if (nmeaParser.Xdr.TransducerInfo[i].TransducerName.MakeUpper().StartsWith(_T("BATTERY#"), &remainingString)) {
 										
 										payload.push_back(batteryInstance & 0xF);
 
@@ -1254,7 +1198,7 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 										payload.push_back(sequenceId);
 
 										header.pgn = 127508;
-										FragmentFastMessage(&header, &payload, canMessages);
+										TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 									}
 								}
 							}
@@ -1270,7 +1214,7 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 
 							if (batteryInstance != -1) {
 															
-								if (nmeaParser.Xdr.TransducerInfo[i].TransducerName.StartsWith(_T("BATTERY#"), &remainingString)) {
+								if (nmeaParser.Xdr.TransducerInfo[i].TransducerName.MakeUpper().StartsWith(_T("BATTERY#"), &remainingString)) {
 									if (!(supportedPGN & FLAGS_BAT)) {
 										payload.push_back(batteryInstance & 0xF);
 
@@ -1289,11 +1233,11 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 										payload.push_back(sequenceId);
 
 										header.pgn = 127508;
-										FragmentFastMessage(&header, &payload, canMessages);
+										TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 									}
 								}
 								
-								if (nmeaParser.Xdr.TransducerInfo[i].TransducerName.StartsWith(_T("ALTERNATOR#"), &remainingString)) {
+								if (nmeaParser.Xdr.TransducerInfo[i].TransducerName.MakeUpper().StartsWith(_T("ALTERNATOR#"), &remainingString)) {
 									if (!(supportedPGN & FLAGS_ENG)) {
 										payload.push_back(batteryInstance);
 
@@ -1349,7 +1293,7 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 										payload.push_back(engineTorque & 0xFF);
 
 										header.pgn = 127489;
-										FragmentFastMessage(&header, &payload, canMessages);
+										TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 									}
 								}
 							}
@@ -1360,34 +1304,34 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 					if ((nmeaParser.Xdr.TransducerInfo[i].TransducerType == _T("V")) || (nmeaParser.Xdr.TransducerInfo[i].TransducerType == _T("E"))) {
 						if (!(supportedPGN & FLAGS_TNK)) {
 							if (nmeaParser.Xdr.TransducerInfo[i].UnitOfMeasurement == _T("P")) {
-
+								
 								int tankInstance = GetInstanceNumber(nmeaParser.Xdr.TransducerInfo[i].TransducerName);
 								byte tankType;
 								wxString remainingString;
 
 								if (tankInstance != -1) {
 
-									if (nmeaParser.Xdr.TransducerInfo[i].TransducerName.StartsWith(_T("FUEL#"), &remainingString)) {
+									if (nmeaParser.Xdr.TransducerInfo[i].TransducerName.MakeUpper().StartsWith(_T("FUEL#"), &remainingString)) {
 										tankType = TANK_FUEL;
 									}
 
-									else if (nmeaParser.Xdr.TransducerInfo[i].TransducerName.StartsWith( _T("FRESHWATER#"), &remainingString)) {
+									else if (nmeaParser.Xdr.TransducerInfo[i].TransducerName.MakeUpper().StartsWith( _T("FRESHWATER#"), &remainingString)) {
 										tankType = TANK_FRESHWATER;
 									}
 
-									else if (nmeaParser.Xdr.TransducerInfo[i].TransducerName.StartsWith(_T("WASTEWATER#"), &remainingString)) {
+									else if (nmeaParser.Xdr.TransducerInfo[i].TransducerName.MakeUpper().StartsWith(_T("WASTEWATER#"), &remainingString)) {
 										tankType = TANK_WASTEWATER;
 									}
 
-									else if (nmeaParser.Xdr.TransducerInfo[i].TransducerName.StartsWith(_T("LIVEWELL#"), &remainingString)) {
+									else if (nmeaParser.Xdr.TransducerInfo[i].TransducerName.MakeUpper().StartsWith(_T("LIVEWELL#"), &remainingString)) {
 										tankType = TANK_LIVEWELL;
 									}
 
-									else if (nmeaParser.Xdr.TransducerInfo[i].TransducerName.StartsWith(_T("OIL#"), &remainingString)) {
+									else if (nmeaParser.Xdr.TransducerInfo[i].TransducerName.MakeUpper().StartsWith(_T("OIL#"), &remainingString)) {
 										tankType = TANK_OIL;
 									}
 
-									else if (nmeaParser.Xdr.TransducerInfo[i].TransducerName.StartsWith(_T("BLACKWATER#"), &remainingString)) {
+									else if (nmeaParser.Xdr.TransducerInfo[i].TransducerName.MakeUpper().StartsWith(_T("BLACKWATER#"), &remainingString)) {
 										tankType = TANK_BLACKWATER;
 									}
 
@@ -1409,7 +1353,7 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 									payload.push_back((tankCapacity >> 24) & 0xFF);
 
 									header.pgn = 127505;
-									FragmentFastMessage(&header, &payload, canMessages);
+									TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 
 								}
 							}
@@ -1431,7 +1375,7 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 				if (!(supportedPGN & FLAGS_XTE)) {
 					if (EncodePGN129283(&nmeaParser, &payload)) {
 						header.pgn = 129283;
-						FragmentFastMessage(&header, &payload, canMessages);
+						TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 					}
 				}
 				return TRUE;
@@ -1443,18 +1387,18 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 		}
 
 		// ZDA Time & Date
-		// PGN 126992, 129029, 129033
+		// PGN 126992, 129033
 		else if (nmeaParser.LastSentenceIDReceived == _T("ZDA")) {
 			if (nmeaParser.Parse()) {
 				if (!(supportedPGN & FLAGS_ZDA)) {
 					if (EncodePGN126992(&nmeaParser, &payload)) {
 						header.pgn = 126992;
-						FragmentFastMessage(&header, &payload, canMessages);
+						TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 					}
 
 					if (EncodePGN129033(&nmeaParser, &payload)) {
 						header.pgn = 129033;
-						FragmentFastMessage(&header, &payload, canMessages);
+						TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 					}
 	
 				}
@@ -2343,106 +2287,6 @@ bool TwoCanEncoder::EncodePGN129029(const NMEA0183 *parser, std::vector<byte> *n
 		n2kMessage->push_back((referenceStationAge >> 8) & 0xFF);
 
 		return TRUE;
-	}
-
-	else if (parser->LastSentenceIDParsed == _T("GLL")) {
-
-		n2kMessage->push_back(sequenceId);
-
-		unsigned short daysSinceEpoch;
-		unsigned int secondsSinceMidnight;
-
-		wxDateTime epoch;
-		epoch.ParseDateTime("00:00:00 01-01-1970");
-
-		wxDateTime now;
-
-		now.ParseDateTime(parser->Gga.UTCTime);
-		wxTimeSpan dateDiff = now - epoch;
-
-		daysSinceEpoch = dateDiff.GetDays();
-		secondsSinceMidnight = (dateDiff.GetSeconds() - (daysSinceEpoch * 86400)).GetValue();
-
-		n2kMessage->push_back(daysSinceEpoch & 0xFF);
-		n2kMessage->push_back((daysSinceEpoch >> 8) & 0xFF);
-
-		n2kMessage->push_back(secondsSinceMidnight & 0xFF);
-		n2kMessage->push_back((secondsSinceMidnight >> 8) & 0xFF);
-		n2kMessage->push_back((secondsSinceMidnight >> 16) & 0xFF);
-		n2kMessage->push_back((secondsSinceMidnight >> 24) & 0xFF);
-	
-		long long latitude = parser->Gga.Position.Latitude.Latitude;
-		if (parser->Gga.Position.Latitude.Northing == South) {
-			latitude = -latitude;
-		}
-		n2kMessage->push_back(latitude & 0xFF);
-		n2kMessage->push_back((latitude >> 8) & 0xFF);
-		n2kMessage->push_back((latitude >> 16) & 0xFF);
-		n2kMessage->push_back((latitude >> 24) & 0xFF);
-		n2kMessage->push_back((latitude >> 32) & 0xFF);
-		n2kMessage->push_back((latitude >> 40) & 0xFF);
-		n2kMessage->push_back((latitude >> 48) & 0xFF);
-		n2kMessage->push_back((latitude >> 56) & 0xFF);
-
-		long long longitude = parser->Gga.Position.Longitude.Longitude ;
-		if (parser->Gga.Position.Longitude.Easting == West) {
-			longitude = -longitude;
-		}
-		n2kMessage->push_back(longitude & 0xFF);
-		n2kMessage->push_back((longitude >> 8) & 0xFF);
-		n2kMessage->push_back((longitude >> 16) & 0xFF);
-		n2kMessage->push_back((longitude >> 24) & 0xFF);
-		n2kMessage->push_back((longitude >> 32) & 0xFF);
-		n2kMessage->push_back((longitude >> 40) & 0xFF);
-		n2kMessage->push_back((longitude >> 48) & 0xFF);
-		n2kMessage->push_back((longitude >> 56) & 0xFF);
-	
-		long long altitude = parser->Gga.AntennaAltitudeMeters * 1e6;
-
-		n2kMessage->push_back(altitude & 0xFF);
-		n2kMessage->push_back((altitude >> 8) & 0xFF);
-		n2kMessage->push_back((altitude >> 16) & 0xFF);
-		n2kMessage->push_back((altitude >> 24) & 0xFF);
-		n2kMessage->push_back((altitude >> 32) & 0xFF);
-		n2kMessage->push_back((altitude >> 40) & 0xFF);
-		n2kMessage->push_back((altitude >> 48) & 0xFF);
-		n2kMessage->push_back((altitude >> 56) & 0xFF);
-
-		n2kMessage->push_back((parser->Gga.GPSQuality << 4) & 0xF0);
-	
-		//fixIntegrity;
-		n2kMessage->push_back(1 & 0x03);
-
-		n2kMessage->push_back(parser->Gga.NumberOfSatellitesInUse);
-
-		unsigned short hDOP = 100 * parser->Gga.HorizontalDilutionOfPrecision;
-		n2kMessage->push_back(hDOP & 0xFF);
-		n2kMessage->push_back((hDOP >> 8) & 0xFF);
-
-		//PDOP
-		n2kMessage->push_back(0xFF);
-		n2kMessage->push_back(0xFF);
-
-		unsigned short geoidalSeparation = 100 * parser->Gga.GeoidalSeparationMeters;
-		n2kMessage->push_back(geoidalSeparation & 0xFF);
-		n2kMessage->push_back((geoidalSeparation >> 8) & 0xFF);
-
-		// BUG BUG How to determine the correct number of reference stations
-		// GGA only provides 1 (or perhaps none ?)
-		// possibly check if parser->Gga.DifferentialReferenceStationID is NaN
-	
-		n2kMessage->push_back(1);
-	
-		unsigned short referenceStationType = 0; //0 = GPS
-		unsigned short referenceStationID = parser->Gga.DifferentialReferenceStationID;
-		unsigned short referenceStationAge = parser->Gga.AgeOfDifferentialGPSDataSeconds;
-
-		n2kMessage->push_back( ((referenceStationType << 4) & 0xF0) | (referenceStationID & 0x0F) ); 
-		n2kMessage->push_back((referenceStationID >> 4) & 0xFF);
-		n2kMessage->push_back(referenceStationAge & 0xFF);
-		n2kMessage->push_back((referenceStationAge >> 8) & 0xFF);
-
-		return TRUE;							
 	}
 	return FALSE;
 }
