@@ -45,6 +45,7 @@
 // wxWidgets 3.15 support for MacOSX, Fusion Media control, OCPN Messaging for NMEA 2000 Transmit, Extend PGN 130312 for Engine Exhaust
 // 2.11 - 30/06/2022 - Change Attitude XDR sentence from HEEL to ROLL, Support DPT instead of DBT for depth,
 // to mate with dashboard plugin. Prioritise GPS if multiple sources, Fix to PGN 129284 (distance)
+// 2.12 - 15/11/2022 - Fix PGN 127245 Rudder Instance
 // Outstanding Features: 
 // 1. Rewrite/Port Adapter drivers to C++
 //
@@ -2222,7 +2223,7 @@ bool TwoCanDevice::DecodePGN127245(const byte *payload, std::vector<wxString> *n
 
 		if (TwoCanUtils::IsDataValid(position)) {
 			// Main (or Starboard Rudder
-			if (instance == 0) { 
+			if ((instance == 0) || (instance == UCHAR_MAX)) { 
 				nmeaSentences->push_back(wxString::Format("$IIRSA,%.2f,A,0.0,V", RADIANS_TO_DEGREES((float)position / 10000)));
 				return TRUE;
 			}
