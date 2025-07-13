@@ -71,11 +71,11 @@
 #define AIS_INVALID_LATITUDE 0x3412140
 
 // Used to re-assemble AIS multi sentence messages
-struct AisSentenceStruct {
+typedef struct AisSentence {
 	int sentenceNumber = 0;
 	int totalSentences = 0;
 	wxString message = wxEmptyString;
-};
+} AisSentence;
 
 class TwoCanAis {
 
@@ -112,7 +112,7 @@ private:
 
 	// Array used to re-assemble multi sentence AIS messages
 	// The AIS Sequence Id is the index into the array
-	AisSentenceStruct AisMessageQueue[AIS_MAXIMUM_MESSAGE_ID];
+	AisSentence AisMessageQueue[AIS_MAXIMUM_MESSAGE_ID];
 
 	// Derived from AIS VDM Sentence, AIS Channel A = 0, AIS Channel B = 1
 	byte transceiverInformation;
