@@ -50,6 +50,7 @@
 // Fix PGN 129038 (AIS Class A) - incorrect scale factor for ROT, Fix PGN 129810 (AIS Class B Static) - Append GPS Fixing Device
 // 2.21 - 10/07/2024 - Fix AIS transceiverInformation (Garmin anomaly)
 // 2.22 - 22/07/2024 - Add PGN 129799 Radio Frequency, Mode and Power
+// 2.23 - 22/07/2024 - Support Raymarine Axiom Log Files, Fix PGN 130323 (typo)
 // Outstanding Features: 
 // 1. Rewrite/Port Adapter drivers to C++
 //
@@ -1622,15 +1623,15 @@ void TwoCanDevice::ParseMessage(const CanHeader header, const byte *payload) {
 		}
 		break;
 
-	case 130820: // Manufacturer Proprietary Fast Frame - only interested for Fusion Media Player integration
-		if (enableMusic) {
-			result = DecodePGN130820(payload, &nmeaSentences);
+	case 130323: // Meteorological Data
+		if (supportedPGN & FLAGS_MET) {
+			DecodePGN130323(payload, &nmeaSentences);
 		}
 		break;
 
-	case 130832: // Meteorological Data
-		if (supportedPGN & FLAGS_MET) {
-			DecodePGN130323(payload, &nmeaSentences);
+	case 130820: // Manufacturer Proprietary Fast Frame - only interested for Fusion Media Player integration
+		if (enableMusic) {
+			result = DecodePGN130820(payload, &nmeaSentences);
 		}
 		break;
 
@@ -5872,9 +5873,9 @@ int TwoCanDevice::SendConfigurationInformation() {
 		
 	std::string message;
 	
-	message = "TwoCan Plugin 2.0";
+	message = "TwoCan Plugin 2.22";
 	
-	payload.push_back(message.length());
+	payload.push_back(message.length() + 2);
 	payload.push_back(0x01);
 	for (auto it : message) {
 		payload.push_back(it);
@@ -5882,7 +5883,7 @@ int TwoCanDevice::SendConfigurationInformation() {
 	
 	message = "OpenCPN";
 
-	payload.push_back(message.length());
+	payload.push_back(message.length() + 2);
 	payload.push_back(0x01);
 	for (auto it : message) {
 		payload.push_back(it);
@@ -5890,7 +5891,7 @@ int TwoCanDevice::SendConfigurationInformation() {
 	
 	message = "twocanplugin@hotmail.com";
 	
-	payload.push_back(message.length());
+	payload.push_back(message.length() + 2);
 	payload.push_back(0x01);
 	for (auto it : message) {
 		payload.push_back(it);
