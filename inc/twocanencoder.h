@@ -206,7 +206,7 @@ public:
 	bool EncodePGN127488(const NMEA0183 *parser, std::vector<byte> *n2kMessage);
 
 	// Encode PGN 127489 NMEA Engine Static Parameters
-	bool EncodePGN127250(const byte engineInstance, const unsigned short oilPressure, const unsigned short engineTemperature, const unsigned short alternatorPotential, std::vector<byte> *n2kMessage);
+	bool EncodePGN127489(const NMEA0183* parser, const byte engineInstance, const unsigned short oilPressure, const unsigned short engineTemperature, const unsigned short alternatorPotential, std::vector<byte>* n2kMessage);
 
 	// Encode PGN 128259 NMEA Speed & Heading
 	bool EncodePGN128259(const NMEA0183 *parser, std::vector<byte> *n2kMessage);

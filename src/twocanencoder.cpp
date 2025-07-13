@@ -29,6 +29,7 @@
 // 1.2 - 20/05/2022 Add DSC & MOB conversion, Fix incorrect GGA PGN (caused random depth values), Fix APB flags
 //       Use NMEA 0183 v4.11 XDR standard transducer names
 // 1.3 - 20/02/2025 Fix PGN 129284 encoding (distance and ETA) and GSV parsing
+// 1.4 - 20/04/2025 Fix 126992 Time (UTC) and 129284 (only generate from RMB)
 
 #include "twocanencoder.h"
 
@@ -214,20 +215,7 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 		if (nmeaParser.LastSentenceIDReceived == _T("APB")) {
 			if (nmeaParser.Parse()) {
 				if (!(supportedPGN & FLAGS_NAV)) {
-					// if (EncodePGN127237(&nmeaParser, &payload)) { // Heading/Track Control
-					//	header.pgn = 127237;
-					//	FragmentFastMessage(&header, &payload, canMessages);
-					// }
-					if (EncodePGN129283(&nmeaParser, &payload)) {
-						header.pgn = 129283;
-						FragmentFastMessage(&header, &payload, canMessages);
-					}
-
-					if (EncodePGN129284(&nmeaParser, &payload)) {
-						header.pgn = 129284;
-						FragmentFastMessage(&header, &payload, canMessages);
-					}
-				return TRUE;
+					// BUG BUG Ignored
 				}
 			}
 			else {
@@ -253,31 +241,15 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 		else if (nmeaParser.LastSentenceIDReceived == _T("BWC")) {
 			if (nmeaParser.Parse()) {
 				if (!(supportedPGN & FLAGS_ZDA)) {
-					if (EncodePGN126992(&nmeaParser, &payload)) {
-						header.pgn = 126992;
-						FragmentFastMessage(&header, &payload, canMessages);
-					}
-
-					if (EncodePGN129033(&nmeaParser, &payload)) {
-						header.pgn = 129033;
-						FragmentFastMessage(&header, &payload, canMessages);
-					}
+					// BUG BUG Ignored
 				}
 				if (!(supportedPGN & FLAGS_XTE)) {
-					if (EncodePGN129283(&nmeaParser, &payload)) {
-						header.pgn = 129283;
-						FragmentFastMessage(&header, &payload, canMessages);
-					}
+					// BUG BUG Ignored
 				}
 
 				if (!(supportedPGN & FLAGS_NAV)) {
-					if (EncodePGN129284(&nmeaParser, &payload)) {
-						header.pgn = 129284;
-						FragmentFastMessage(&header, &payload, canMessages);
-					}
+					// BUG BUG Ignored
 				}
-				
-				return TRUE;
 			}
 			else {
 				wxLogMessage(_T("TwoCan Encoder Parse Error, %s: %s"), sentence, nmeaParser.ErrorMessage);
@@ -289,32 +261,16 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 		else if (nmeaParser.LastSentenceIDReceived == _T("BWR")) {
 			if (nmeaParser.Parse()) {
 				if (!(supportedPGN & FLAGS_ZDA)) {
-					if (EncodePGN126992(&nmeaParser, &payload)) {
-						header.pgn = 126992;
-						FragmentFastMessage(&header, &payload, canMessages);
-					}
-	
-					if (EncodePGN129033(&nmeaParser, &payload)) {
-						header.pgn = 129033;
-						FragmentFastMessage(&header, &payload, canMessages);
-					}
+					// BUG BUG Ignored
 				}
 	
 				if (!(supportedPGN & FLAGS_XTE)) {
-					if (EncodePGN129283(&nmeaParser, &payload)) {
-						header.pgn = 129283;
-						FragmentFastMessage(&header, &payload, canMessages);
-					}
+					// BUG BUG Ignored
 				}
 	
 				if (!(supportedPGN & FLAGS_NAV)) {
-					if (EncodePGN129284(&nmeaParser, &payload)) {
-						header.pgn = 129284;
-						FragmentFastMessage(&header, &payload, canMessages);
-					}
+					// BUG BUG Ignored
 				}
-	
-				return TRUE;
 			}
 			else {
 				wxLogMessage(_T("TwoCan Encoder Parse Error, %s: %s"), sentence, nmeaParser.ErrorMessage);
@@ -325,8 +281,7 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 		// BWW Bearing Waypoint to Waypoint
 		else if (nmeaParser.LastSentenceIDReceived == _T("BWW")) {
 			if (nmeaParser.Parse()) {
-				// IGNORE
-
+				// BUG BUG Ignored
 			}
 			else {
 				wxLogMessage(_T("TwoCan Encoder Parse Error, %s: %s"), sentence, nmeaParser.ErrorMessage);
@@ -392,8 +347,7 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 					if ((dseTimer->IsRunning()) && (dseMMSINumber == nmeaParser.Dse.mmsiNumber) && (nmeaParser.Dse.sentenceNumber == nmeaParser.Dse.totalSentences)) {
 						// We've received a DSE sentence that matches a preceding DSC sentence and within the time limit
 						// Add the DSE data pairs to the PGN 129808 payload
-						// Not sure if the DSE is limted to two items for NMEA 2000 ?
-						for (size_t i = 0; i < nmeaParser.Dse.codeFields.size(), i < 2; i++) {
+						for (size_t i = 0; i < nmeaParser.Dse.codeFields.size(); i++) {
 							dscPayload.push_back(nmeaParser.Dse.codeFields.at(i) + 100); // Code byte 
 							dscPayload.push_back(nmeaParser.Dse.dataFields.at(i).size() + 2); // Length byte includes length & control byte
 							dscPayload.push_back(0x01); // Control Byte, 0x01 = ASCII
@@ -433,15 +387,7 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 		else if (nmeaParser.LastSentenceIDReceived == _T("GGA")) {
 			if (nmeaParser.Parse()) {
 				if (!(supportedPGN & FLAGS_ZDA)) {
-					if (EncodePGN126992(&nmeaParser, &payload)) {
-						header.pgn = 126992;
-						FragmentFastMessage(&header, &payload, canMessages);
-					}
-
-					if (EncodePGN129033(&nmeaParser, &payload)) {
-						header.pgn = 129033;
-						FragmentFastMessage(&header, &payload, canMessages);
-					}
+					// BUG BUG Ignored
 				}
 
 				if (!(supportedPGN & FLAGS_GGA)) {
@@ -471,14 +417,7 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 			if (nmeaParser.Parse()) {
 				// Date & Time
 				if (!(supportedPGN & FLAGS_ZDA)) {
-					if (EncodePGN126992(&nmeaParser, &payload)) {
-						header.pgn = 126992;
-						FragmentFastMessage(&header, &payload, canMessages);
-					}
-					if (EncodePGN129033(&nmeaParser, &payload)) {
-						header.pgn = 129033;
-						FragmentFastMessage(&header, &payload, canMessages);
-					}
+					// BUG BUG Ignored
 				}
 				// Position
 				if (!(supportedPGN & FLAGS_GLL)) {
@@ -506,15 +445,7 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 				// Date and Time
 				if (!(supportedPGN & FLAGS_ZDA)) {
 				
-					if (EncodePGN126992(&nmeaParser, &payload)) {
-						header.pgn = 126992;
-						FragmentFastMessage(&header, &payload, canMessages);
-					}
-
-					if (EncodePGN129033(&nmeaParser, &payload)) {
-						header.pgn = 129033;
-						FragmentFastMessage(&header, &payload, canMessages);
-					}
+					// BUG BUG Ignored
 				}
 
 				// Position
@@ -751,10 +682,7 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 		else if (nmeaParser.LastSentenceIDReceived == _T("RMB")) {
 			if (nmeaParser.Parse()) {
 				if (!(supportedPGN & FLAGS_XTE)) {
-					if (EncodePGN129283(&nmeaParser, &payload)) {
-						header.pgn = 129283;
-						FragmentFastMessage(&header, &payload, canMessages);
-					}
+					// BUG BUG Ignored
 				}
 
 				if (!(supportedPGN & FLAGS_NAV)) {
@@ -908,30 +836,29 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 
 		// VDM AIS VHF Data Link Message
 		else if (nmeaParser.LastSentenceIDReceived == _T("VDM")) {
-			if (!(supportedPGN & FLAGS_AIS)) {
-				if (nmeaParser.Parse()) {
+			if (nmeaParser.Parse()) {
+				if (!(supportedPGN & FLAGS_AIS)) {				
 					if (aisDecoder->ParseAisMessage(nmeaParser.Vdm, &payload, &header.pgn)) {
 						FragmentFastMessage(&header, &payload, canMessages);
 					}
-					return TRUE;
 				}
-				else {
-					wxLogMessage(_T("TwoCan Encoder Parse Error, %s: %s"), sentence, nmeaParser.ErrorMessage);
-				}
+				return TRUE;
+			}
+			else {
+				wxLogMessage(_T("TwoCan Encoder Parse Error, %s: %s"), sentence, nmeaParser.ErrorMessage);
 			}
 			return FALSE;
 		}
 
 		// VDO AIS VHF Data Link Own Vessel Report
 		else if (nmeaParser.LastSentenceIDReceived == _T("VDO")) {
-			if (!(supportedPGN & FLAGS_AIS)) {
-				if (nmeaParser.Parse()) {
+			if (nmeaParser.Parse()) {
+				if (!(supportedPGN & FLAGS_AIS)) {
 					// IGNORE
-
 				}
-				else {
-					wxLogMessage(_T("TwoCan Encoder Parse Error, %s: %s"), sentence, nmeaParser.ErrorMessage);
-				}
+			}
+			else {
+				wxLogMessage(_T("TwoCan Encoder Parse Error, %s: %s"), sentence, nmeaParser.ErrorMessage);
 			}
 			return FALSE;
 		}
@@ -1542,7 +1469,7 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 		// ZTG UTC & Time to Destination Waypoint
 		else if (nmeaParser.LastSentenceIDReceived == _T("ZTG")) {
 			if (nmeaParser.Parse()) {
-				// IGNORE
+				// BUG BUG Ignore
 
 			}
 			else {
@@ -1563,8 +1490,11 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 // hence the parser->LastSentenceIDParsed palaver.
 
 // Encode PGN 126992 NMEA System Time
-bool TwoCanEncoder::EncodePGN126992(const NMEA0183 *parser, std::vector<byte> *n2kMessage) {
+bool TwoCanEncoder::EncodePGN126992(const NMEA0183* parser, std::vector<byte>* n2kMessage) {
+
 	n2kMessage->clear();
+
+	// $GPRMC,013131.85,A,3825.88,S,14415.77,E,007.20,223.00,260425,8.5,E,A*21
 
 	if (parser->LastSentenceIDParsed == _T("RMC")) {
 
@@ -1572,28 +1502,52 @@ bool TwoCanEncoder::EncodePGN126992(const NMEA0183 *parser, std::vector<byte> *n
 
 			n2kMessage->push_back(sequenceId);
 
-			wxDateTime epoch((time_t)0);
-			wxDateTime now;
-		
-			// BUG BUG should add the date time parser to NMEA 183....
-			// BUG BUG Note year 3000 bug, as NMEA 183 only supports two digits to represent the year
-			now.ParseDateTime(wxString::Format(_T("%s/%s/20%s %s:%s:%s"), 
-			parser->Rmc.Date.Mid(0,2), parser->Rmc.Date.Mid(2,2), parser->Rmc.Date.Mid(4,2),
-	 		parser->Rmc.UTCTime.Mid(0,2), parser->Rmc.UTCTime.Mid(2,2), parser->Rmc.UTCTime.Mid(4,2)));
+			// Initialize to zero
+			std::tm my_tm = { 0 };
 
-			wxTimeSpan dateDiff = now - epoch;
+			// Years since 1900
+			my_tm.tm_year = std::atoi(parser->Rmc.Date.Mid(4, 2)) + 100;
 
-			unsigned short daysSinceEpoch = dateDiff.GetDays();
-			unsigned int secondsSinceMidnight = ((dateDiff.GetSeconds() - (daysSinceEpoch * 86400)).GetValue()) * 10000;
+			// Months since January (0-11)
+			my_tm.tm_mon = std::atoi(parser->Rmc.Date.Mid(2, 2)) - 1;
+
+			// Day of the month (1-31)
+			my_tm.tm_mday = std::atoi(parser->Rmc.Date.Mid(0, 2));
+
+			// Hours (0-23)
+			my_tm.tm_hour = std::atoi(parser->Rmc.UTCTime.Mid(0, 2));
+
+			// Minutes (0-59)
+			my_tm.tm_min = std::atoi(parser->Rmc.UTCTime.Mid(2, 2));
+
+			// Seconds (0-59)
+			my_tm.tm_sec = std::atoi(parser->Rmc.UTCTime.Mid(4, 2));
+
+			// No DST Offset
+			my_tm.tm_isdst = 0;
+
+			// Convert tm to time_t (seconds since epoch)
+
+#if defined (__WXMSW__) 
+			std::time_t epochSeconds = _mkgmtime(&my_tm);
+#endif
+
+#if (defined (__APPLE__) && defined (__MACH__)) || defined (__LINUX__)
+			std::time_t epochSeconds = timegm(&my_tm);
+#endif
+
+			// Calculate the number of days since epoch (integer division)
+			unsigned short daysSinceEpoch = static_cast<unsigned short>(epochSeconds / 86400);
+			unsigned int secondsSinceMidnight = static_cast<unsigned int>((epochSeconds - (daysSinceEpoch * 86400)) * 10000);
 
 			n2kMessage->push_back((TIME_SOURCE_GPS & 0x0F) << 4);
 
 			n2kMessage->push_back(daysSinceEpoch & 0xFF);
 			n2kMessage->push_back((daysSinceEpoch >> 8) & 0xFF);
 
-			n2kMessage->push_back(secondsSinceMidnight & 0xFF); 
+			n2kMessage->push_back(secondsSinceMidnight & 0xFF);
 			n2kMessage->push_back((secondsSinceMidnight >> 8) & 0xFF);
-			n2kMessage->push_back((secondsSinceMidnight >> 16) & 0xFF); 
+			n2kMessage->push_back((secondsSinceMidnight >> 16) & 0xFF);
 			n2kMessage->push_back((secondsSinceMidnight >> 24) & 0xFF);
 
 			return TRUE;
@@ -1603,86 +1557,99 @@ bool TwoCanEncoder::EncodePGN126992(const NMEA0183 *parser, std::vector<byte> *n
 	else if (parser->LastSentenceIDParsed == _T("ZDA")) {
 		n2kMessage->push_back(sequenceId);
 
-		wxDateTime epoch((time_t)0);
-		wxDateTime now;
+		// Initialize to zero
+		std::tm my_tm = { 0 };
 
-		now.ParseDateTime(wxString::Format(_T("%s/%s/20%s %s:%s:%s"), 
-		parser->Zda.Day, parser->Zda.Month, parser->Zda.Year,
-		parser->Zda.UTCTime.Mid(0,2), parser->Zda.UTCTime.Mid(2,2), parser->Zda.UTCTime.Mid(4,2)));
+		// Years since 1900
+		my_tm.tm_year = parser->Zda.Year - 1900;
 
-		wxTimeSpan dateDiff = now - epoch;
+		// Months since January (0-11)
+		my_tm.tm_mon = parser->Zda.Month - 1;
 
-		unsigned short daysSinceEpoch = dateDiff.GetDays();
-		unsigned int secondsSinceMidnight = ((dateDiff.GetSeconds() - (daysSinceEpoch * 86400)).GetValue()) * 10000;
+		// Day of the month (1-31)
+		my_tm.tm_mday = parser->Zda.Day;
+
+		// Hours (0-23)
+		my_tm.tm_hour = std::atoi(parser->Zda.UTCTime.Mid(0, 2));
+
+		// Minutes (0-59)
+		my_tm.tm_min = std::atoi(parser->Zda.UTCTime.Mid(2, 2));
+
+		// Seconds (0-59)
+		my_tm.tm_sec = std::atoi(parser->Zda.UTCTime.Mid(4, 2));
+
+		// No DST Offset, but what about ZDA TimeZone ??
+		my_tm.tm_isdst = 0;
+
+		// Convert tm to time_t (seconds since epoch)
+#if defined (__WXMSW__) 
+		std::time_t epochSeconds = _mkgmtime(&my_tm);
+#endif
+
+#if (defined (__APPLE__) && defined (__MACH__)) || defined (__LINUX__)
+		std::time_t epochSeconds = timegm(&my_tm);
+#endif
+
+		// Calculate the number of days since epoch (integer division)
+		unsigned short daysSinceEpoch = static_cast<unsigned short>(epochSeconds / 86400);
+		unsigned int secondsSinceMidnight = static_cast<unsigned int>((epochSeconds - (daysSinceEpoch * 86400)) * 10000);
 
 		n2kMessage->push_back((TIME_SOURCE_GPS & 0x0F) << 4);
 
 		n2kMessage->push_back(daysSinceEpoch & 0xFF);
 		n2kMessage->push_back((daysSinceEpoch >> 8) & 0xFF);
 
-		n2kMessage->push_back(secondsSinceMidnight & 0xFF); 
+		n2kMessage->push_back(secondsSinceMidnight & 0xFF);
 		n2kMessage->push_back((secondsSinceMidnight >> 8) & 0xFF);
-		n2kMessage->push_back((secondsSinceMidnight >> 16) & 0xFF); 
+		n2kMessage->push_back((secondsSinceMidnight >> 16) & 0xFF);
 		n2kMessage->push_back((secondsSinceMidnight >> 24) & 0xFF);
-	
-		return TRUE;
-	}
 
+		return TRUE;
+}
+
+	// Not invoked
 	else if (parser->LastSentenceIDParsed == _T("GLL")) {
 		if (parser->Gll.IsDataValid == NTrue) {
 			n2kMessage->push_back(sequenceId);
 
-			wxDateTime epoch((time_t)0);
-			wxDateTime now = wxDateTime::Now();
+			unsigned short daysSinceEpoch;
+			unsigned int secondsSinceMidnight;
 
-			now.SetHour(std::atoi(parser->Gll.UTCTime.Mid(0,2)));
-			now.SetMinute(std::atoi(parser->Gll.UTCTime.Mid(2,2)));
-			now.SetSecond(std::atoi(parser->Gll.UTCTime.Mid(4,2)));
-
-			wxTimeSpan dateDiff = now - epoch;
-
-			unsigned short daysSinceEpoch = dateDiff.GetDays();
-			unsigned int secondsSinceMidnight = ((dateDiff.GetSeconds() - (daysSinceEpoch * 86400)).GetValue()) * 10000;
+			ParseTime(parser->Gll.UTCTime, &daysSinceEpoch, &secondsSinceMidnight);
 
 			n2kMessage->push_back((TIME_SOURCE_GPS & 0x0F) << 4);
 
 			n2kMessage->push_back(daysSinceEpoch & 0xFF);
 			n2kMessage->push_back((daysSinceEpoch >> 8) & 0xFF);
 
-			n2kMessage->push_back(secondsSinceMidnight & 0xFF); 
+			n2kMessage->push_back(secondsSinceMidnight & 0xFF);
 			n2kMessage->push_back((secondsSinceMidnight >> 8) & 0xFF);
-			n2kMessage->push_back((secondsSinceMidnight >> 16) & 0xFF); 
+			n2kMessage->push_back((secondsSinceMidnight >> 16) & 0xFF);
 			n2kMessage->push_back((secondsSinceMidnight >> 24) & 0xFF);
-	
+
 			return TRUE;
 		}
 	}
 
+	// Not invoked
 	else if (parser->LastSentenceIDParsed == _T("GGA")) {
 		n2kMessage->push_back(sequenceId);
 
-		wxDateTime epoch((time_t)0);
+		unsigned short daysSinceEpoch;
+		unsigned int secondsSinceMidnight;
 
-		// GGA sentence only has utc time, not date, so assume today
-		wxDateTime now = wxDateTime::Now();
-		now.SetHour(std::atoi(parser->Gga.UTCTime.Mid(0,2)));
-		now.SetMinute(std::atoi(parser->Gga.UTCTime.Mid(2,2)));
-		now.SetSecond(std::atoi(parser->Gga.UTCTime.Mid(4,2)));
-		
-		wxTimeSpan dateDiff = now - epoch;
+		ParseTime(parser->Gga.UTCTime, &daysSinceEpoch, &secondsSinceMidnight);
 
-		unsigned short daysSinceEpoch = dateDiff.GetDays();
-		unsigned int secondsSinceMidnight = ((dateDiff.GetSeconds() - (daysSinceEpoch * 86400)).GetValue()) * 10000;
 		n2kMessage->push_back((TIME_SOURCE_GPS & 0x0F) << 4);
 
 		n2kMessage->push_back(daysSinceEpoch & 0xFF);
 		n2kMessage->push_back((daysSinceEpoch >> 8) & 0xFF);
 
-		n2kMessage->push_back(secondsSinceMidnight & 0xFF); 
+		n2kMessage->push_back(secondsSinceMidnight & 0xFF);
 		n2kMessage->push_back((secondsSinceMidnight >> 8) & 0xFF);
-		n2kMessage->push_back((secondsSinceMidnight >> 16) & 0xFF); 
+		n2kMessage->push_back((secondsSinceMidnight >> 16) & 0xFF);
 		n2kMessage->push_back((secondsSinceMidnight >> 24) & 0xFF);
-	
+
 		return TRUE;
 	}
 
@@ -1691,8 +1658,10 @@ bool TwoCanEncoder::EncodePGN126992(const NMEA0183 *parser, std::vector<byte> *n
 
 // Encode payload for PGN 127233 NMEA Man Overboard (MOB)
 bool TwoCanEncoder::EncodePGN127233(const NMEA0183 *parser, std::vector<byte> *n2kMessage) {
-	if (parser->LastSentenceIDParsed == _T("MOB")) {
-		n2kMessage->clear();
+	
+	n2kMessage->clear();
+
+	if (parser->LastSentenceIDParsed == _T("MOB")) {	
 
 		n2kMessage->push_back(sequenceId);
 
@@ -1718,12 +1687,10 @@ bool TwoCanEncoder::EncodePGN127233(const NMEA0183 *parser, std::vector<byte> *n
 		byte positionSource = parser->Mob.PositionReference;
 		n2kMessage->push_back((positionSource & 0x07) | 0xFE);
 
-		wxDateTime epoch((time_t)0);
-		wxDateTime now = wxDateTime::Now();
-		wxTimeSpan diff = now - epoch;
+		unsigned short daysSinceEpoch;
+		unsigned int secondsSinceMidnight;
 
-		unsigned short daysSinceEpoch = diff.GetDays();
-		unsigned int secondsSinceMidnight = (unsigned int)(diff.GetSeconds().ToLong() - (diff.GetDays() * 24 * 60 * 60)) * 10000;
+		ParseTime(parser->Mob.ActivationTime, &daysSinceEpoch, &secondsSinceMidnight);
 
 		n2kMessage->push_back(daysSinceEpoch & 0xFF);
 		n2kMessage->push_back((daysSinceEpoch >> 8) & 0xFF);
@@ -1781,8 +1748,11 @@ bool TwoCanEncoder::EncodePGN127233(const NMEA0183 *parser, std::vector<byte> *n
 
 // Encode payload for PGN 127245 NMEA Rudder Position
 bool TwoCanEncoder::EncodePGN127245(const NMEA0183 *parser, std::vector<byte> *n2kMessage) {
+	
+	n2kMessage->clear();
+
 	if (parser->LastSentenceIDParsed == _T("RSA")) {
-		n2kMessage->clear();
+		
 		// BUG BUG How to deal with multi rudder configurations
 		// Would need to issue two NMEA2000 messages.
 		if (parser->Rsa.IsStarboardDataValid) {
@@ -1815,7 +1785,9 @@ bool TwoCanEncoder::EncodePGN127245(const NMEA0183 *parser, std::vector<byte> *n
 
 // Encode payload for PGN 127250 NMEA Vessel Heading
 bool TwoCanEncoder::EncodePGN127250(const NMEA0183 *parser, std::vector<byte> *n2kMessage) {
+	
 	n2kMessage->clear();
+	
 	if (parser->LastSentenceIDParsed == _T("HDG")) {
 		n2kMessage->push_back(sequenceId);			
 
@@ -1888,6 +1860,7 @@ bool TwoCanEncoder::EncodePGN127250(const NMEA0183 *parser, std::vector<byte> *n
 
 // Encode payload for PGN 127251 NMEA Rate of Turn (ROT)
 bool TwoCanEncoder::EncodePGN127251(const NMEA0183 *parser, std::vector<byte> *n2kMessage) {
+	
 	n2kMessage->clear();
 
 	if (parser->LastSentenceIDParsed == _T("ROT")) {
@@ -1927,6 +1900,7 @@ bool TwoCanEncoder::EncodePGN127257(const short yaw, const short pitch, const sh
 
 // Encode payload for PGN 127258 NMEA Magnetic Variation
 bool TwoCanEncoder::EncodePGN127258(const NMEA0183 *parser, std::vector<byte> *n2kMessage) {
+	
 	n2kMessage->clear();
 
 	if (parser->LastSentenceIDParsed == _T("HDG")) {
@@ -1960,6 +1934,7 @@ bool TwoCanEncoder::EncodePGN127258(const NMEA0183 *parser, std::vector<byte> *n
 
 // Encode payload for PGN 127488 Engine Rapid Update
 bool TwoCanEncoder::EncodePGN127488(const NMEA0183 *parser, std::vector<byte> *n2kMessage) {
+	
 	n2kMessage->clear();
 
 	if (parser->LastSentenceIDParsed == _T("RPM")) {
@@ -1989,74 +1964,82 @@ bool TwoCanEncoder::EncodePGN127488(const NMEA0183 *parser, std::vector<byte> *n
 	return FALSE;
 }
 
+// Not invoked, encoding performed elsewhere
 // Encode payload for PGN 127489 Engine Static Parameters
 // BUG BUG Not all parameters are configured, assumes values are enumerated from NMEA 183 XDR sentence
-bool TwoCanEncoder::EncodePGN127250(const byte engineInstance, const unsigned short oilPressure, const unsigned short engineTemperature, const unsigned short alternatorPotential, std::vector<byte> *n2kMessage) {
+bool TwoCanEncoder::EncodePGN127489(const NMEA0183* parser, const byte engineInstance, const unsigned short oilPressure, const unsigned short engineTemperature, const unsigned short alternatorPotential, std::vector<byte>* n2kMessage) {
+
 	n2kMessage->clear();
 
-	n2kMessage->push_back(engineInstance);
-	
-	n2kMessage->push_back(oilPressure & 0xFF);
-	n2kMessage->push_back((oilPressure >> 8) & 0xFF);
+	if (parser->LastSentenceIDParsed == _T("XDR")) {
 
-	unsigned short oilTemperature = USHRT_MAX;
-	n2kMessage->push_back(oilTemperature & 0xFF);
-	n2kMessage->push_back((oilTemperature >> 8) & 0xFF);
+		n2kMessage->push_back(engineInstance);
 
-	n2kMessage->push_back(engineTemperature & 0xFF);
-	n2kMessage->push_back((engineTemperature >> 8) & 0xFF);
+		n2kMessage->push_back(oilPressure & 0xFF);
+		n2kMessage->push_back((oilPressure >> 8) & 0xFF);
 
-	n2kMessage->push_back(alternatorPotential & 0xFF);
-	n2kMessage->push_back((alternatorPotential >> 8) & 0xFF);
+		unsigned short oilTemperature = USHRT_MAX;
+		n2kMessage->push_back(oilTemperature & 0xFF);
+		n2kMessage->push_back((oilTemperature >> 8) & 0xFF);
 
-	unsigned short fuelRate = USHRT_MAX; // 0.1 Litres/hour
-	n2kMessage->push_back(fuelRate & 0xFF);
-	n2kMessage->push_back((fuelRate >> 8) &0xFF);
+		n2kMessage->push_back(engineTemperature & 0xFF);
+		n2kMessage->push_back((engineTemperature >> 8) & 0xFF);
 
-	unsigned int totalEngineHours = UINT_MAX;  // seconds
-	n2kMessage->push_back(totalEngineHours & 0xFF);
-	n2kMessage->push_back((totalEngineHours >> 8) & 0xFF);
-	n2kMessage->push_back((totalEngineHours >> 16) & 0xFF);
-	n2kMessage->push_back((totalEngineHours >> 24) & 0xFF);
+		n2kMessage->push_back(alternatorPotential & 0xFF);
+		n2kMessage->push_back((alternatorPotential >> 8) & 0xFF);
 
-	unsigned short coolantPressure = USHRT_MAX; // hPA
-	n2kMessage->push_back(coolantPressure & 0xFF);
-	n2kMessage->push_back((coolantPressure >> 8) & 0xFF);
+		unsigned short fuelRate = USHRT_MAX; // 0.1 Litres/hour
+		n2kMessage->push_back(fuelRate & 0xFF);
+		n2kMessage->push_back((fuelRate >> 8) & 0xFF);
 
-	unsigned short fuelPressure = USHRT_MAX; // hPa
-	n2kMessage->push_back(fuelPressure & 0xFF);
-	n2kMessage->push_back((fuelPressure >> 8) & 0xFF);
+		unsigned int totalEngineHours = UINT_MAX;  // seconds
+		n2kMessage->push_back(totalEngineHours & 0xFF);
+		n2kMessage->push_back((totalEngineHours >> 8) & 0xFF);
+		n2kMessage->push_back((totalEngineHours >> 16) & 0xFF);
+		n2kMessage->push_back((totalEngineHours >> 24) & 0xFF);
 
-	byte reserved = UCHAR_MAX;
-	n2kMessage->push_back(reserved & 0xFF);
+		unsigned short coolantPressure = USHRT_MAX; // hPA
+		n2kMessage->push_back(coolantPressure & 0xFF);
+		n2kMessage->push_back((coolantPressure >> 8) & 0xFF);
 
-	unsigned short statusOne = USHRT_MAX;
-	n2kMessage->push_back(statusOne & 0xFF);
-	n2kMessage->push_back((statusOne >> 8) & 0xFF);
+		unsigned short fuelPressure = USHRT_MAX; // hPa
+		n2kMessage->push_back(fuelPressure & 0xFF);
+		n2kMessage->push_back((fuelPressure >> 8) & 0xFF);
 
-	unsigned short statusTwo = USHRT_MAX;
-	n2kMessage->push_back(statusTwo & 0xFF);
-	n2kMessage->push_back((statusTwo >> 8) & 0xFF);
+		byte reserved = UCHAR_MAX;
+		n2kMessage->push_back(reserved & 0xFF);
 
-	byte engineLoad = UCHAR_MAX;  // percentage
-	n2kMessage->push_back(engineLoad & 0xFF);
+		unsigned short statusOne = USHRT_MAX;
+		n2kMessage->push_back(statusOne & 0xFF);
+		n2kMessage->push_back((statusOne >> 8) & 0xFF);
 
-	byte engineTorque = UCHAR_MAX; // percentage
-	n2kMessage->push_back(engineTorque & 0xFF);
+		unsigned short statusTwo = USHRT_MAX;
+		n2kMessage->push_back(statusTwo & 0xFF);
+		n2kMessage->push_back((statusTwo >> 8) & 0xFF);
 
-	return TRUE;
+		byte engineLoad = UCHAR_MAX;  // percentage
+		n2kMessage->push_back(engineLoad & 0xFF);
+
+		byte engineTorque = UCHAR_MAX; // percentage
+		n2kMessage->push_back(engineTorque & 0xFF);
+
+		return TRUE;
+	}
+
+	return FALSE;
 
 }
 
 // Encode payload for PGN 128259 NMEA Speed & Heading
 bool TwoCanEncoder::EncodePGN128259(const NMEA0183 *parser, std::vector<byte> *n2kMessage) {
+	
 	n2kMessage->clear();
 
 	if (parser->LastSentenceIDParsed == _T("VHW")) {
 
 		n2kMessage->push_back(sequenceId);
 
-		unsigned short speedWaterReferenced = (unsigned short) (100 * parser->Vhw.Knots / CONVERT_MS_KNOTS);
+		unsigned short speedWaterReferenced = static_cast<unsigned short>(100 * parser->Vhw.Knots / CONVERT_MS_KNOTS);
 		n2kMessage->push_back(speedWaterReferenced & 0xFF);
 		n2kMessage->push_back((speedWaterReferenced >> 8) & 0xFF);
 
@@ -2066,7 +2049,7 @@ bool TwoCanEncoder::EncodePGN128259(const NMEA0183 *parser, std::vector<byte> *n
 
 		n2kMessage->push_back(0); // VHW does not indicate speed source, so assume paddle wheel
 
-		unsigned short heading = (unsigned short)(10000 * DEGREES_TO_RADIANS(parser->Vhw.DegreesMagnetic));
+		unsigned short heading = static_cast<unsigned short>(10000 * DEGREES_TO_RADIANS(parser->Vhw.DegreesMagnetic));
 		n2kMessage->push_back(heading & 0xFF);
 		n2kMessage->push_back((heading >> 8) & 0xFF);
 
@@ -2077,23 +2060,24 @@ bool TwoCanEncoder::EncodePGN128259(const NMEA0183 *parser, std::vector<byte> *n
 
 // Encode payload for PGN 128267 NMEA Depth
 bool TwoCanEncoder::EncodePGN128267(const NMEA0183 *parser, std::vector<byte> *n2kMessage) {
+	
 	n2kMessage->clear();
 
 	if (parser->LastSentenceIDParsed == _T("DPT")) {
 
 		n2kMessage->push_back(sequenceId);
 
-		unsigned int depth = (unsigned int)(100 * parser->Dpt.DepthMeters);
+		unsigned int depth = static_cast<unsigned int>(100 * parser->Dpt.DepthMeters);
 		n2kMessage->push_back(depth & 0xFF);
 		n2kMessage->push_back((depth >> 8) & 0xFF);
 		n2kMessage->push_back((depth >> 16) & 0xFF);
 		n2kMessage->push_back((depth >> 24) & 0xFF);
 		
-		short offset = (short)(1000 * nmeaParser.Dpt.OffsetFromTransducerMeters);
+		short offset = static_cast<unsigned short>(1000 * nmeaParser.Dpt.OffsetFromTransducerMeters);
 		n2kMessage->push_back(offset & 0xFF);
 		n2kMessage->push_back((offset >> 8) & 0xFF);
 
-		byte maxRange = (byte)(0.1 * nmeaParser.Dpt.MaximumRangeMeters);
+		byte maxRange = static_cast<byte>(0.1 * nmeaParser.Dpt.MaximumRangeMeters);
 		n2kMessage->push_back(maxRange & 0xFF);
 
 		return TRUE;
@@ -2102,7 +2086,7 @@ bool TwoCanEncoder::EncodePGN128267(const NMEA0183 *parser, std::vector<byte> *n
 
 		n2kMessage->push_back(sequenceId);
 			
-		unsigned int depth = (unsigned int)(100 * parser->Dbt.DepthMeters);
+		unsigned int depth = static_cast<unsigned int>(100 * parser->Dbt.DepthMeters);
 		n2kMessage->push_back(depth & 0xFF);
 		n2kMessage->push_back((depth >> 8) & 0xFF);
 		n2kMessage->push_back((depth >> 16) & 0xFF);
@@ -2122,16 +2106,15 @@ bool TwoCanEncoder::EncodePGN128267(const NMEA0183 *parser, std::vector<byte> *n
 
 // Encode payload for PGN 128275 NMEA Distance Log
 bool TwoCanEncoder::EncodePGN128275(const NMEA0183 *parser, std::vector<byte> *n2kMessage) {
+	
 	n2kMessage->clear();
 
 	if (parser->LastSentenceIDParsed == _T("VLW")) {
-		wxDateTime epoch((time_t)0);
-		wxDateTime now = wxDateTime::Now();
-
-		wxTimeSpan dateDiff = now - epoch;
-
-		unsigned short daysSinceEpoch = dateDiff.GetDays();
-		unsigned int secondsSinceMidnight = ((dateDiff.GetSeconds() - (daysSinceEpoch * 86400)).GetValue()) * 10000;
+		
+		// Assume now
+		std::time_t epochSeconds = std::time(0);
+		unsigned short daysSinceEpoch = static_cast<unsigned short>(epochSeconds / 86400);
+		unsigned int secondsSinceMidnight = static_cast<unsigned int>((epochSeconds - (daysSinceEpoch * 86400) * 10000));
 
 		n2kMessage->push_back(daysSinceEpoch & 0xFF);
 		n2kMessage->push_back((daysSinceEpoch >> 8) & 0xFF);
@@ -2161,6 +2144,7 @@ bool TwoCanEncoder::EncodePGN128275(const NMEA0183 *parser, std::vector<byte> *n
 
 // Encode payload for PGN 129025 NMEA Position Rapid Update
 bool TwoCanEncoder::EncodePGN129025(const NMEA0183 *parser, std::vector<byte> *n2kMessage) {
+	
 	n2kMessage->clear();
 
 	if (nmeaParser.LastSentenceIDParsed == _T("RMC")) {
@@ -2216,7 +2200,7 @@ bool TwoCanEncoder::EncodePGN129025(const NMEA0183 *parser, std::vector<byte> *n
 	else if (nmeaParser.LastSentenceIDParsed == _T("GGA")) {
 		if (parser->Gga.GPSQuality != 0) { // 0 indicates fix not available
 	
-			int latitude = (int)(parser->Gga.Position.Latitude.Latitude * 1e7);
+			int latitude = static_cast<int>(parser->Gga.Position.Latitude.Latitude * 1e7);
 			if (parser->Gga.Position.Latitude.Northing == South) {
 				latitude = -latitude;
 			}
@@ -2225,7 +2209,7 @@ bool TwoCanEncoder::EncodePGN129025(const NMEA0183 *parser, std::vector<byte> *n
 			n2kMessage->push_back((latitude >> 16) & 0xFF);
 			n2kMessage->push_back((latitude >> 24) & 0xFF);
 
-			int longitude = (int)(parser->Gga.Position.Longitude.Longitude * 1e7);
+			int longitude = static_cast<int>(parser->Gga.Position.Longitude.Longitude * 1e7);
 			if (parser->Gga.Position.Longitude.Easting == West) {
 				longitude = -longitude;
 			}
@@ -2241,9 +2225,10 @@ bool TwoCanEncoder::EncodePGN129025(const NMEA0183 *parser, std::vector<byte> *n
 
 // Encode payload for PGN 129026 NMEA COG SOG Rapid Update
 bool TwoCanEncoder::EncodePGN129026(const NMEA0183 *parser, std::vector<byte> *n2kMessage) {
+	
 	n2kMessage->clear();
 
-	if (nmeaParser.LastSentenceIDParsed == _T("RMC")) {
+	if (parser->LastSentenceIDParsed == _T("RMC")) {
 		if (parser->Rmc.IsDataValid) {
 	
 			n2kMessage->push_back(sequenceId);
@@ -2266,6 +2251,7 @@ bool TwoCanEncoder::EncodePGN129026(const NMEA0183 *parser, std::vector<byte> *n
 }
 
 bool TwoCanEncoder::EncodePGN129029(const NMEA0183 *parser, std::vector<byte> *n2kMessage) {
+	
 	n2kMessage->clear();
 
 	if (parser->LastSentenceIDParsed == _T("GGA")) {
@@ -2275,16 +2261,8 @@ bool TwoCanEncoder::EncodePGN129029(const NMEA0183 *parser, std::vector<byte> *n
 		unsigned short daysSinceEpoch;
 		unsigned int secondsSinceMidnight;
 	
-		wxDateTime epoch((time_t)0);
-		wxDateTime now;
-
-		now.ParseDateTime(parser->Gga.UTCTime);
-
-		wxTimeSpan dateDiff = now - epoch;
-
-		daysSinceEpoch = dateDiff.GetDays();
-		secondsSinceMidnight = (dateDiff.GetSeconds() - (daysSinceEpoch * 86400)).GetValue();
-
+		ParseTime(parser->Gga.UTCTime, &daysSinceEpoch, &secondsSinceMidnight);
+		
 		n2kMessage->push_back(daysSinceEpoch & 0xFF);
 		n2kMessage->push_back((daysSinceEpoch >> 8) & 0xFF);
 
@@ -2293,7 +2271,7 @@ bool TwoCanEncoder::EncodePGN129029(const NMEA0183 *parser, std::vector<byte> *n
 		n2kMessage->push_back((secondsSinceMidnight >> 16) & 0xFF);
 		n2kMessage->push_back((secondsSinceMidnight >> 24) & 0xFF);
 
-		std::int64_t latitude = (int)(parser->Gga.Position.Latitude.Latitude * 1e16);
+		long long latitude = parser->Gga.Position.Latitude.Latitude * 1e16;
 		if (parser->Gga.Position.Latitude.Northing == South) {
 			latitude = -latitude;
 		}
@@ -2306,7 +2284,7 @@ bool TwoCanEncoder::EncodePGN129029(const NMEA0183 *parser, std::vector<byte> *n
 		n2kMessage->push_back((latitude >> 48) & 0xFF);
 		n2kMessage->push_back((latitude >> 56) & 0xFF);
 
-		std::int64_t longitude = (int)(parser->Gga.Position.Longitude.Longitude * 1e16);
+		long long longitude = parser->Gga.Position.Longitude.Longitude * 1e16;
 		if (parser->Gga.Position.Longitude.Easting == West) {
 			longitude = -longitude;
 		}
@@ -2319,7 +2297,7 @@ bool TwoCanEncoder::EncodePGN129029(const NMEA0183 *parser, std::vector<byte> *n
 		n2kMessage->push_back((longitude >> 48) & 0xFF);
 		n2kMessage->push_back((longitude >> 56) & 0xFF);
 
-		std::int64_t altitude = parser->Gga.AntennaAltitudeMeters * 1e6;
+		long long altitude = parser->Gga.AntennaAltitudeMeters * 1e6;
 
 		n2kMessage->push_back(altitude & 0xFF);
 		n2kMessage->push_back((altitude >> 8) & 0xFF);
@@ -2470,21 +2448,48 @@ bool TwoCanEncoder::EncodePGN129029(const NMEA0183 *parser, std::vector<byte> *n
 }
 
 // Encode payload for PGN 129033 NMEA Date & Time
-bool TwoCanEncoder::EncodePGN129033(const NMEA0183 *parser, std::vector<byte> *n2kMessage) {
+bool TwoCanEncoder::EncodePGN129033(const NMEA0183* parser, std::vector<byte>* n2kMessage) {
+
+	n2kMessage->clear();
+
 	if (parser->LastSentenceIDParsed == _T("ZDA")) {
-		n2kMessage->clear();
 
-		wxDateTime epoch((time_t)0);
-		wxDateTime now;
+		// Initialize to zero
+		std::tm my_tm = { 0 };
 
-		now.ParseDateTime(wxString::Format(_T("%d/%d/20%d %s:%s:%s"), 
-			parser->Zda.Day, parser->Zda.Month, parser->Zda.Year,
-	 		parser->Zda.UTCTime.Mid(0,2), parser->Zda.UTCTime.Mid(2,2), parser->Zda.UTCTime.Mid(4,2)));
+		// Years since 1900
+		my_tm.tm_year = parser->Zda.Year - 1900;
 
-		wxTimeSpan dateDiff = now - epoch;
+		// Months since January (0-11)
+		my_tm.tm_mon = parser->Zda.Month - 1;
 
-		unsigned short daysSinceEpoch = dateDiff.GetDays();
-		unsigned int secondsSinceMidnight = ((dateDiff.GetSeconds() - (daysSinceEpoch * 86400)).GetValue()) * 10000;
+		// Day of the month (1-31)
+		my_tm.tm_mday = parser->Zda.Day;
+
+		// Hours (0-23)
+		my_tm.tm_hour = std::atoi(parser->Zda.UTCTime.Mid(0, 2));
+
+		// Minutes (0-59)
+		my_tm.tm_min = std::atoi(parser->Zda.UTCTime.Mid(2, 2));
+
+		// Seconds (0-59)
+		my_tm.tm_sec = std::atoi(parser->Zda.UTCTime.Mid(4, 2));
+
+		// No DST Offset
+		my_tm.tm_isdst = 0;
+
+		// Convert tm to time_t (seconds since epoch)
+#if defined (__WXMSW__) 
+		std::time_t epochSeconds = _mkgmtime(&my_tm);
+#endif
+
+#if (defined (__APPLE__) && defined (__MACH__)) || defined (__LINUX__)
+		std::time_t epochSeconds = timegm(&my_tm);
+#endif
+
+		// Calculate the number of days since epoch (integer division)
+		unsigned short daysSinceEpoch = static_cast<unsigned short>(epochSeconds / 86400);
+		unsigned int secondsSinceMidnight = static_cast<unsigned int>((epochSeconds - (daysSinceEpoch * 86400)) * 10000);
 
 		n2kMessage->push_back(daysSinceEpoch & 0xFF);
 		n2kMessage->push_back((daysSinceEpoch >> 8) & 0xFF);
@@ -2562,6 +2567,7 @@ bool TwoCanEncoder::EncodePGN129283(const NMEA0183 *parser, std::vector<byte> *n
 		}
 	}
 
+	// Not invoked
 	else if (parser->LastSentenceIDParsed == _T("APB")) {
 		n2kMessage->push_back(sequenceId);
 
@@ -2599,6 +2605,8 @@ bool TwoCanEncoder::EncodePGN129283(const NMEA0183 *parser, std::vector<byte> *n
 			return TRUE;
 		}
 	}
+
+	// Not invoked
 	else if (parser->LastSentenceIDParsed == _T("RMB")) {
 		
 		if (parser->Rmb.IsDataValid == NTrue) {
@@ -2699,6 +2707,10 @@ bool TwoCanEncoder::EncodePGN129284(const NMEA0183* parser, std::vector<byte>* n
 				// Add the Days & Seconds on voyage
 				daysSinceEpoch += voyageDays;
 				secondsSinceMidnight += (voyageSeconds - (voyageDays * 86400));
+				if (secondsSinceMidnight > 86400) { // Rolled over into the next day
+					secondsSinceMidnight -= 86400;
+					daysSinceEpoch += 1;
+				}
 				secondsSinceMidnight *= 1000;
 			}
 			else {
@@ -2966,7 +2978,9 @@ bool TwoCanEncoder::EncodePGN129540(const NMEA0183* parser, std::vector<byte>* n
 // and
 // $--DSE
 
-bool TwoCanEncoder::EncodePGN129808(const NMEA0183 *parser, std::vector<byte> *n2kMessage) {
+bool TwoCanEncoder::EncodePGN129808(const NMEA0183* parser, std::vector<byte>* n2kMessage) {
+
+	n2kMessage->clear();
 
 	if (parser->LastSentenceIDParsed == _T("DSC")) {
 
@@ -2987,7 +3001,7 @@ bool TwoCanEncoder::EncodePGN129808(const NMEA0183 *parser, std::vector<byte> *n
 			dscCategory = parser->Dsc.category;
 			n2kMessage->push_back(dscCategory + 100);
 		}
-		
+
 		// Field 3. MMSI (or geographic area), 
 		// Note MMSI addresses which are 9 digits, have a trailing zero for both NMEA 183 & NMEA 2000
 		// Similarly if Format Specifier is GEOGRAPHIC AREA, MMSI Address is a position (10 digits)
@@ -3026,7 +3040,7 @@ bool TwoCanEncoder::EncodePGN129808(const NMEA0183 *parser, std::vector<byte> *n
 				secondTeleCommand = parser->Dsc.relayNatureOfDistress;
 			}
 		}
-		
+
 		n2kMessage->push_back(secondTeleCommand);
 
 
@@ -3084,25 +3098,25 @@ bool TwoCanEncoder::EncodePGN129808(const NMEA0183 *parser, std::vector<byte> *n
 			int longitude = ((double)longitudeDegrees + ((double)longitudeMinutes / 60)) * 1e7;//longitudeDouble * 1e7;
 
 			switch (quadrant) {
-				case 0: // North East
-					break;
-				case 1: // North West
-					longitude = -longitude;
-					break;
-				case 2: // South East
-					latitude = -latitude;
-					break;
-				case 3: // South West
-					latitude = -latitude;
-					longitude = -longitude;
-					break;
+			case 0: // North East
+				break;
+			case 1: // North West
+				longitude = -longitude;
+				break;
+			case 2: // South East
+				latitude = -latitude;
+				break;
+			case 3: // South West
+				latitude = -latitude;
+				longitude = -longitude;
+				break;
 			}
 
 			n2kMessage->push_back(latitude & 0xFF);
 			n2kMessage->push_back((latitude >> 8) & 0xFF);
 			n2kMessage->push_back((latitude >> 16) & 0xFF);
 			n2kMessage->push_back((latitude >> 24) & 0xFF);
-						
+
 			n2kMessage->push_back(longitude & 0xFF);
 			n2kMessage->push_back((longitude >> 8) & 0xFF);
 			n2kMessage->push_back((longitude >> 16) & 0xFF);
@@ -3118,7 +3132,7 @@ bool TwoCanEncoder::EncodePGN129808(const NMEA0183 *parser, std::vector<byte> *n
 		// Field 11 - Time of transmission
 		if (parser->Dsc.timeOrTelephone.Length() == 4) {
 			if (parser->Dsc.timeOrTelephone != "8888") {
-
+				// 4 digit time, HHmm
 				unsigned int secondsSinceMidnight = ((std::atoi(parser->Dsc.timeOrTelephone.SubString(0, 2)) * 3600) +
 					(std::atoi(parser->Dsc.timeOrTelephone.SubString(2, 2)) * 60)) * 10000;
 
@@ -3134,7 +3148,7 @@ bool TwoCanEncoder::EncodePGN129808(const NMEA0183 *parser, std::vector<byte> *n
 				}
 			}
 		}
-		
+
 		// Field 12 _Should always contain the MMSI of the vessel in distress
 		// BUG BUG B&G Fails to display if this is set as per the spec ?
 		std::string Address = std::to_string(parser->Dsc.mmsiNumber);
@@ -3150,7 +3164,6 @@ bool TwoCanEncoder::EncodePGN129808(const NMEA0183 *parser, std::vector<byte> *n
 				n2kMessage->push_back(0xFF);
 			}
 		}
-
 
 		// Field 13 - End of Sequence
 		byte endOfSequence;
@@ -3189,13 +3202,10 @@ bool TwoCanEncoder::EncodePGN129808(const NMEA0183 *parser, std::vector<byte> *n
 		}
 
 		// We'll just use now as the date & time of receipt
-		wxDateTime epoch((time_t)0);
-		wxDateTime now = wxDateTime::Now();
+		std::time_t epochSeconds = std::time(0);
 
-		wxTimeSpan diff = now - epoch;
-
-		unsigned short daysSinceEpoch = diff.GetDays();
-		unsigned int secondsSinceMidnight = ((diff.GetSeconds() - (daysSinceEpoch * 86400)).GetValue()) * 10000;
+		unsigned short daysSinceEpoch = static_cast<unsigned short>(epochSeconds / 86400);
+		unsigned int secondsSinceMidnight = static_cast<unsigned int>((epochSeconds - (daysSinceEpoch * 86400)) * 10000);
 
 		// Field 18 - Time of receipt
 		n2kMessage->push_back(secondsSinceMidnight & 0xFF);
@@ -3247,11 +3257,10 @@ bool TwoCanEncoder::EncodePGN129808(const NMEA0183 *parser, std::vector<byte> *n
 		}
 	}
 	return FALSE;
-
 }
 
-// Encode payload for PGN030306 NMEA Waypoint Location
-bool TwoCanEncoder::EncodePGN130074(const NMEA0183 *parser, std::vector<byte> *n2kMessage) {
+// Encode payload for PGN130074 NMEA Waypoint Location
+bool TwoCanEncoder::EncodePGN130074(const NMEA0183* parser, std::vector<byte>* n2kMessage) {
 
 	if (parser->LastSentenceIDParsed == _T("WPL")) {
 
@@ -3323,19 +3332,21 @@ bool TwoCanEncoder::EncodePGN130074(const NMEA0183 *parser, std::vector<byte> *n
 	return FALSE;
 }
 
+
 // Encode payload for PGN 130306 NMEA Wind
-bool TwoCanEncoder::EncodePGN130306(const NMEA0183 *parser, std::vector<byte> *n2kMessage) {
+bool TwoCanEncoder::EncodePGN130306(const NMEA0183* parser, std::vector<byte>* n2kMessage) {
+
 	n2kMessage->clear();
 
 	if (parser->LastSentenceIDParsed == _T("MWV")) {
 
 		n2kMessage->push_back(sequenceId);
 
-		unsigned short windSpeed = (unsigned short)(100 * parser->Mwv.WindSpeed / CONVERT_MS_KNOTS);
+		unsigned short windSpeed = static_cast<unsigned short>(100 * parser->Mwv.WindSpeed / CONVERT_MS_KNOTS);
 		n2kMessage->push_back(windSpeed & 0xFF);
 		n2kMessage->push_back((windSpeed >> 8) & 0xFF);
 
-		unsigned short windAngle = (unsigned short)(10000 * DEGREES_TO_RADIANS(parser->Mwv.WindAngle));
+		unsigned short windAngle = static_cast<unsigned short>(10000 * DEGREES_TO_RADIANS(parser->Mwv.WindAngle));
 		n2kMessage->push_back(windAngle & 0xFF);
 		n2kMessage->push_back((windAngle >> 8) & 0xFF);
 
@@ -3344,37 +3355,12 @@ bool TwoCanEncoder::EncodePGN130306(const NMEA0183 *parser, std::vector<byte> *n
 
 		return TRUE;
 	}
-	else if (parser->LastSentenceIDParsed == _T("VWR")) {
-
-		n2kMessage->push_back(sequenceId);
-
-		unsigned short windSpeed = (unsigned short)(100 * parser->Vwr.WindSpeedms);
-
-		n2kMessage->push_back(windSpeed & 0xFF);
-		n2kMessage->push_back((windSpeed >> 8) & 0xFF);
-
-		unsigned short windAngle;
-		if (parser->Vwr.DirectionOfWind == LEFTRIGHT::Left) {
-			windAngle = (unsigned short)(10000 * DEGREES_TO_RADIANS(360 - parser->Vwr.WindDirectionMagnitude));
-		}
-		else {
-			windAngle = (unsigned short)(10000 * DEGREES_TO_RADIANS(parser->Vwr.WindDirectionMagnitude));
-		}
-		n2kMessage->push_back(windAngle & 0xFF);
-		n2kMessage->push_back((windAngle >> 8) & 0xFF);
-
-		byte windReference = WIND_REFERENCE_APPARENT;
-
-		n2kMessage->push_back(windReference & 0x07);
-
-		return TRUE;
-	}
-
-	return FALSE;	
+	return FALSE;
 }
 
 // Encode payload for PGN 130310 NMEA Water & Air Temperature and Pressure
 bool TwoCanEncoder::EncodePGN130310(const NMEA0183 *parser, std::vector<byte> *n2kMessage) {
+	
 	n2kMessage->clear();
 
 	if (parser->LastSentenceIDParsed == _T("MTW")) {
@@ -3401,6 +3387,7 @@ bool TwoCanEncoder::EncodePGN130310(const NMEA0183 *parser, std::vector<byte> *n
 
 // Encode payload for PGN 130311 NMEA Environment
 bool TwoCanEncoder::EncodePGN130311(const NMEA0183 *parser, std::vector<byte> *n2kMessage) {
+	
 	n2kMessage->clear();
 	
 	if (parser->LastSentenceIDParsed == _T("MTW")) {
@@ -3430,6 +3417,7 @@ bool TwoCanEncoder::EncodePGN130311(const NMEA0183 *parser, std::vector<byte> *n
 
 // Encode payload for PGN 130312 NMEA Temperature
 bool TwoCanEncoder::EncodePGN130312(const NMEA0183 *parser, std::vector<byte> *n2kMessage) {
+	
 	n2kMessage->clear();
 
 	if (parser->LastSentenceIDParsed == _T("MTW")) {
@@ -3458,6 +3446,7 @@ bool TwoCanEncoder::EncodePGN130312(const NMEA0183 *parser, std::vector<byte> *n
 
 // Encode payload for PGN 130316 NMEA Temperature Extended Range
 bool TwoCanEncoder::EncodePGN130316(const NMEA0183 *parser, std::vector<byte> *n2kMessage) {
+	
 	n2kMessage->clear();
 
 	if (parser->LastSentenceIDParsed == _T("MTW")) {
@@ -3484,6 +3473,7 @@ bool TwoCanEncoder::EncodePGN130316(const NMEA0183 *parser, std::vector<byte> *n
 // Encode payload for PGN 130577 NMEA Direction Data
 // BUG BUG Work out what to convert this to
 bool TwoCanEncoder::EncodePGN130577(const NMEA0183 *parser, std::vector<byte> *n2kMessage) {
+	
 	n2kMessage->clear();
 
 	if (parser->LastSentenceIDParsed == _T("VDR")) {
