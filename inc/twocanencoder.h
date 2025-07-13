@@ -289,6 +289,8 @@ public:
 	wxTimer *dseTimer;
 	unsigned long long dseMMSINumber;
 	std::vector<byte> dscPayload;
+
+	void ParseTime(const wxString timeString, unsigned short* days, unsigned int* seconds);
 	
 };
 
