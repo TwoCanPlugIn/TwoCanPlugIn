@@ -257,18 +257,22 @@ bool TwoCanAutopilot::DecodeRaymarineSeatalk(const byte* payload, wxString* json
 }
 
 // Simrad AC12
+// BUG BUG Refer to logs to decode & implement, possibbly similar to TP32
 bool TwoCanAutopilot::DecodeAC12Autopilot(const byte* payload, wxString* jsonResponse) {
 
 	return TRUE;
 }
 
-// BUG BUG Work out exactly what to decode and to display. Eg. 130856 has meaningful text
-// Decode PGN 130850 Simnet Alarm
+// BUG BUG Work out exactly what to decode and to display. This PGN is also sent
+// to control the A/P as well as transmitted by the A/P for status & alarms
+// PGN 130856 has meaningful text that corresponds with the alarm codes sent in 130850
 bool TwoCanAutopilot::DecodeNAC3Alarm(const byte* payload, wxString* jsonResponse) {
 	wxJSONValue root;
 	wxJSONWriter writer;
 	int mode;
 
+	// 39 = OK
+	// 3A = Rudder Limit Exceeded
 	// Source 3: 41 9F FF FF 01 FF 3A 00 10 00 03 00 FF
 	// Source 3: 41 9F FF FF 01 FF 39 00 10 00 03 00 FF
 
@@ -283,10 +287,6 @@ bool TwoCanAutopilot::DecodeNAC3Alarm(const byte* payload, wxString* jsonRespons
 
 	byte status;
 	status = payload[6]; 
-	
-	// 39 = OK ?? 
-	// 3A = Rudder Limit Exceeded
-
 
 	byte controllerAddress; // This should be the same as the autopilotController Address
 	controllerAddress = payload[10];
@@ -311,17 +311,7 @@ bool TwoCanAutopilot::DecodeNAC3Alarm(const byte* payload, wxString* jsonRespons
 
 	byte reservedC;
 	reservedC = payload[11];
-#if defined (__WXMSW__)
-	OutputDebugString(wxString::Format("A/P Address %d \n", autopilotControllerAddress).c_str());
-	OutputDebugString(wxString::Format("Status %d\n", status).c_str());
-	OutputDebugString(wxString::Format("A %d\n", reservedA).c_str());
-	OutputDebugString(wxString::Format("Command %d \n", command).c_str());
-	OutputDebugString(wxString::Format("Sub Command: %d \n", subCommand).c_str());
-	OutputDebugString(wxString::Format("B %d\n", reservedB).c_str());
-	OutputDebugString(wxString::Format("Direction: %d \n", direction).c_str());
-	OutputDebugString(wxString::Format("Angle: %f \n", RADIANS_TO_DEGREES((float)angle / 10000)).c_str());
-	OutputDebugString(wxString::Format("C %d\n", reservedC).c_str());
-#endif
+
 	switch (command) {
 	case 0x100:
 		mode = AUTOPILOT_MODE::WIND;
@@ -362,6 +352,9 @@ bool TwoCanAutopilot::DecodeNAC3Status(const byte* payload, const int address, w
 	// Heaartbeat (toggles)
 	// 0x41 0x9F 0x01 0x03 0x00 0x00 0x00 0x00
 	// 0x41 0x9F 0x01 0x0B 0x00 0x00 0x00 0x00
+	//             |
+	//         0x01 = MFD
+	//         or as below, NAC3, AC12 or TP32
 
 	// Autopilot State, Engaged or Standby
 	// 0x41 0x9f 0x00 0x02 0x10 0x00 0x00 0x00
@@ -370,6 +363,7 @@ bool TwoCanAutopilot::DecodeNAC3Status(const byte* payload, const int address, w
 	//            |     |   |
 	//      0x64 = NAC3 | 0x10 = Engaged
 	//      0x00 = AC12 | 0x02 = Standby
+	//      0xFF = TP32 |
 	//               State
 
 	// NAC 3 Autopilot Mode 
@@ -378,9 +372,11 @@ bool TwoCanAutopilot::DecodeNAC3Status(const byte* payload, const int address, w
 	// 0x41 0x9F 0x64 0x0A 0x10 0x00 0x00 0x00 - Heading
 	// 0x41 0x9F 0x64 0x0A 0x00 0x01 0x00 0x00 - No Drift
 	// 0x41 0x9F 0x64 0x0A 0x08 0x00 0x00 0x00 - Standby
+	//                 |
+	//               Mode
 
 	// AC12 Autopilot Mode
-	// BUG BUG Needs confirmation
+	// BUG BUG Needs confirmation, Standby ?
 	// 0x41 0x9f 0x00 0x0a 0x06 0x04 0x00 0x00 - Wind
 	// 0x41 0x9f 0x00 0x0a 0x1e 0x00 0x00 0x00 - Wind ??
 	// 0x41 0x9f 0x00 0x0a 0x0a 0x00 0x00 0x00 - Heading
@@ -388,7 +384,8 @@ bool TwoCanAutopilot::DecodeNAC3Status(const byte* payload, const int address, w
 	// 0x41 0x9f 0x00 0x0a 0xf0 0x00 0x80 0x00 - Nav
 	// 0x41 0x9f 0x00 0x0a 0x16 0x01 0x00 0x00 - No Drift ??
 	// 0x41 0x9f 0x00 0x0a 0x0c 0x00 0x80 0x00 - No Drift ??
-	// Standby ??
+	//                 |
+	//               Mode
 
 
 	byte autopilotModel;
@@ -1333,7 +1330,7 @@ void EncodePGN65431(int windAngle) {
 	//	Command : 3 (0x03)  Seems to be 2 in Standby
 	//	Wind Angle - 156.807087
 
-}
+
 
 /* PGN 127237 is Heading/Track Control
 function AC12_PGN127237 () {

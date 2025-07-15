@@ -256,7 +256,9 @@ void TwoCanSettings::OnCopy(wxCommandEvent &event) {
 // Display a device's NMEA 2000 Product Information
 void TwoCanSettings::OnDoubleClick(wxGridEvent& event) {
 	unsigned int index = event.GetRow();
-	wxMessageBox(wxString::Format("Model: %s\nVersion: %s\nProduct: %d\nSerial No. %s",
+	
+	wxMessageBox(wxString::Format("Manufacturer: %s\nModel: %s\nVersion: %s\nProduct: %d\nSerial No. %s",
+		dataGridNetwork->GetCellValue(index, 1),
 		networkMap[index].productInformation.modelId,
 		networkMap[index].productInformation.modelVersion,
 		networkMap[index].productInformation.productCode,

@@ -38,9 +38,9 @@ set(SHORT_DESCRIPTION "TwoCan Plugin, integrates OpenCPN with NMEA 2000 networks
 set(LONG_DESCRIPTION "TwoCan Plugin, integrates OpenCPN with NMEA 2000 networks by converting NMEA 2000 messages to NMEA 183 sentences for use by OpenCPN") 
 set(VERSION_MAJOR "2")
 set(VERSION_MINOR "2")
-set(VERSION_PATCH "0")
+set(VERSION_PATCH "4")
 set(VERSION_TWEAK "0")
-set(VERSION_DATE "20/03/2023")
+set(VERSION_DATE "10/07/2024")
 set(OCPN_MIN_VERSION "ov50")
 set(OCPN_API_VERSION_MAJOR "1")
 set(OCPN_API_VERSION_MINOR "16")
@@ -146,7 +146,8 @@ SET(SOURCES src/twocanerror.cpp
             src/twocanencoder.cpp
             src/twocanautopilot.cpp
             src/twocanais.cpp
-            src/twocanmedia.cpp)
+            src/twocanmedia.cpp
+            src/twocanactisense.cpp)
 
 SET(HEADERS inc/twocanerror.h
             inc/twocandevice.h
@@ -158,7 +159,8 @@ SET(HEADERS inc/twocanerror.h
             inc/twocanencoder.h
             inc/twocanautopilot.h
             inc/twocanais.h
-            inc/twocanmedia.h)
+            inc/twocanmedia.h
+            inc/twocanactisense.h)
 
 SET(NMEA183_SRC nmea183/src/apb.cpp
                 nmea183/src/bod.cpp

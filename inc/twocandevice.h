@@ -36,6 +36,9 @@
 // Autopilot Control
 #include "twocanautopilot.h"
 
+// Actisense EBL file logging
+#include "twocanactisense.h"
+
 // Error constants and macros
 #include "twocanerror.h"
 

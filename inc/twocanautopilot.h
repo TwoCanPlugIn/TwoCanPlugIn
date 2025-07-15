@@ -89,7 +89,7 @@ public:
 	// and destructor
 	~TwoCanAutopilot(void);
 
-	// Iterate the network Map to find the autopilots network address
+	// Iterate the network Map to find the autopilot's network address
 	bool FindAutopilot(void);
 
 	// Generates NMEA 2000 autopilot messages depending on the manufacturer
@@ -120,7 +120,8 @@ public:
 
 	// Nav Data, Make a decison whether to encode here or in TwoCan
 	void EncodePGN129284(void);
-	// Rudder/Steering Control. We actually don't endoce or parse this...
+
+	// Rudder/Steering Control. We actually don't encode or parse this...
 	void EncodePGN127237(void);
 
 	// Garmin Reactor
@@ -142,7 +143,7 @@ private:
 	// The network address of the autopilot controller
 	byte autopilotControllerAddress;
 
-	// Seems like Navico NAC3 Autopilots have a keep alive that toggles one bit in the payload.
+	// Seems like Navico NAC3 Autopilots require a keep alive that toggles one bit in the payload.
 	bool navicoKeepAliveToggle = false;
 
 };

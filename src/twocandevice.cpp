@@ -93,6 +93,12 @@ TwoCanDevice::TwoCanDevice(wxEvtHandler *handler) : wxThread(wxTHREAD_JOINABLE) 
 	// Until engineInstance > 0 then assume a single engined vessel
 	IsMultiEngineVessel = FALSE;
 
+	// Initialise the network map
+	for (int i = 0; i < CONST_MAX_DEVICES; i++) {
+		networkMap[i].uniqueId = 0;
+		networkMap[i].productInformation = {};
+	}
+
 	// Initialize Preferred GPS Sources
 	preferredGPS.sourceAddress = CONST_GLOBAL_ADDRESS;
 	preferredGPS.hdop = USHRT_MAX;
@@ -102,13 +108,25 @@ TwoCanDevice::TwoCanDevice(wxEvtHandler *handler) : wxThread(wxTHREAD_JOINABLE) 
 	// Any raw logging ?
 	if (logLevel > FLAGS_LOG_NONE) {
 		wxDateTime tm = wxDateTime::Now();
-		// construct a filename with the following format twocan-2018-12-31_210735.log
-		wxString fileName = tm.Format("twocan-%Y-%m-%d_%H%M%S.log");
+		// Construct a filename with the following format twocan-2018-12-31_210735.log or .ebl
+		wxString fileName = tm.Format("twocan-%Y-%m-%d_%H%M%S");
+		if (logLevel == FLAGS_LOG_ACTISENSE) {
+			fileName.Append(".ebl");
+		}
+		else {
+			fileName.Append(".log");
+		}
+
+		// Open the file and write a header if necessary
 		if (rawLogFile.Open(wxString::Format("%s//%s", wxStandardPaths::Get().GetDocumentsDir(), fileName), wxFile::write)) {
 			wxLogMessage(_T("TwoCan Device, Created log file: %s"), fileName);
 			// If a CSV format initialize with a header row
 			if (logLevel == FLAGS_LOG_CSV) {
 				rawLogFile.Write("Source,Destination,PGN,Priority,D1,D2,D3,D4,D5,D6,D7,D8\r\n");
+			}
+			// If Actisense EBL, write EBL header
+			if (logLevel == FLAGS_LOG_ACTISENSE) {
+				TwoCanActisense::WriteHeader(&rawLogFile);
 			}
 		}
 		else {
@@ -178,8 +196,7 @@ void TwoCanDevice::OnHeartbeat(wxEvent &event) {
 		}
 	}
 	
-	
-	if (numberOfDevices == 0) {
+	if (numberOfDevices <= 1) {
 		// No devices present on the network (yet)
 		returnCode = SendISORequest(CONST_GLOBAL_ADDRESS, 60928);
 		if (returnCode == TWOCAN_RESULT_SUCCESS) {
@@ -207,7 +224,6 @@ void TwoCanDevice::OnHeartbeat(wxEvent &event) {
 					networkMap[j].uniqueId = 0;
 				}
 			}
-		
 		}
 	}
 }
@@ -845,13 +861,15 @@ void TwoCanDevice::RaiseEvent(wxString sentence) {
 
 // Checks whether a frame is a single frame message or multiframe Fast Packet message
 bool TwoCanDevice::IsFastMessage(const CanHeader header) {
-	static const unsigned int nmeafastMessages[] = { 65240, 126208, 126464, 126996, 126998, 127233, 127237, 127489, 127496, 127506, 128275, 129029, 129038, \
-	129039, 129040, 129041, 129284, 129285, 129540, 129793, 129794, 129795, 129797, 129798, 129799, 129801, 129802, 129808, 129809, 129810, 130065, 130074, 130323, \
-	130577, 130820, 130822, 130824, 130850 };
-	for (size_t i = 0; i < sizeof(nmeafastMessages)/sizeof(unsigned int); i++) {
-		if (nmeafastMessages[i] == header.pgn) {
+	static const std::vector<unsigned int>nmeaFastMessages = { 65240, 126208, 126464, 126996, 
+		126998, 127233, 127237, 127489, 127496, 127506, 128275, 129029, 129038,
+		129039, 129040, 129041, 129284, 129285, 129540, 129793, 129794, 129795,
+		129797, 129798, 129799, 129801, 129802, 129808, 129809, 129810, 130065,
+		130074, 130323,	130577, 130820, 130822, 130824, 130850 };
+
+	auto p = std::find(nmeaFastMessages.begin(), nmeaFastMessages.end(), header.pgn);
+	if (p != nmeaFastMessages.end()) {
 			return TRUE;
-		}
 	}
 	return FALSE;
 }
@@ -883,6 +901,9 @@ void TwoCanDevice::AssembleFastMessage(const CanHeader header, const byte *paylo
 	}
 	// This is a single frame message, parse it
 	else {
+		if (logLevel == FLAGS_LOG_ACTISENSE) {
+			TwoCanActisense::WriteData(header, payload, 8, &rawLogFile);
+		}
 		ParseMessage(header, payload);
 	}
 }
@@ -904,7 +925,6 @@ void TwoCanDevice::MapLockRange(const int start, const int end) {
 			fastMessages[i].timeArrived = TwoCanUtils::GetTimeInMicroseconds();
 		}
 	}
-
 }
 
 // Find first free entry in fastMessages
@@ -980,6 +1000,10 @@ int TwoCanDevice::MapAppendEntry(const CanHeader header, const byte *data, const
 		fastMessages[position].cursor += 7; 
 		// Is this the last message ?
 		if (fastMessages[position].cursor >= fastMessages[position].expectedLength) {
+			if (logLevel == FLAGS_LOG_ACTISENSE) {
+				TwoCanActisense::WriteData(header, fastMessages[position].data,
+					fastMessages[position].expectedLength, &rawLogFile);
+			}
 			// Send for parsing
 			ParseMessage(header, fastMessages[position].data);
 			// Clear the entry
@@ -999,7 +1023,19 @@ int TwoCanDevice::MapAppendEntry(const CanHeader header, const byte *data, const
 		fastMessages[position].data = NULL;
 		// And now insert it
 		MapInsertEntry(header, data, position);
-		// BUG BUG Should update the dropped frame stats
+		// Dropped Frame Statistics
+		if (droppedFrames == 0) {
+			droppedFrameTime = wxDateTime::Now();
+			droppedFrames += 1;
+		}
+		else {
+			droppedFrames += 1;
+		}
+		if ((droppedFrames > CONST_DROPPEDFRAME_THRESHOLD) && (wxDateTime::Now() < (droppedFrameTime + wxTimeSpan::Seconds(CONST_DROPPEDFRAME_PERIOD)))) {
+			wxLogError(_T("TwoCan Device, Dropped Frames rate exceeded"));
+			wxLogError(wxString::Format(_T("Frame: Source: %d Destination: %d Priority: %d PGN: %d"), header.source, header.destination, header.priority, header.pgn));
+			droppedFrames = 0;
+		}
 		return TRUE;
 	}
 	else {
@@ -1052,6 +1088,7 @@ int TwoCanDevice::MapGarbageCollector(void) {
 	return staleEntries;
 }
 
+// Note to self, Actisense EBL uses assembled frames, so EBL logging is performed in Fast Message functions
 void TwoCanDevice::LogReceivedFrames(const CanHeader *header, const byte *frame) {
 	// TwoCan Raw format 0x01,0x01,0xF8,0x09,0x64,0xD9,0xDF,0x19,0xC7,0xB9,0x0A,0x04
 	if (logLevel == FLAGS_LOG_RAW) {
@@ -1067,7 +1104,7 @@ void TwoCanDevice::LogReceivedFrames(const CanHeader *header, const byte *frame)
 	}
 
 	// Kees (Canboat) format 2009-06-18Z09:46:01.129,2,127251,1,255,8,ff,e0,6c,fd,ff,ff,ff,ff
-	if (logLevel == FLAGS_LOG_CANBOAT) {
+	else if (logLevel == FLAGS_LOG_CANBOAT) {
 		if (rawLogFile.IsOpened()) {
 			rawLogFile.Write(wxDateTime::UNow().Format("%Y-%m-%dZ%H:%M:%S.%l,"));
 			rawLogFile.Write(wxString::Format("%lu,%lu,%lu,%lu,8,", header->source, header->pgn, header->priority, header->destination));
@@ -1082,7 +1119,7 @@ void TwoCanDevice::LogReceivedFrames(const CanHeader *header, const byte *frame)
 	}
 
 	// Candump format (1542794024.886119) can0 09F50303#030000FFFF00FFFF (use candump -l canx where x is 0,1 etc.)
-	if (logLevel == FLAGS_LOG_CANDUMP) {
+	else if (logLevel == FLAGS_LOG_CANDUMP) {
 		if (rawLogFile.IsOpened()) {
 #if (defined (__APPLE__) && defined (__MACH__)) || defined (__LINUX__)
 			timeval currentTime;
@@ -1120,7 +1157,7 @@ void TwoCanDevice::LogReceivedFrames(const CanHeader *header, const byte *frame)
 	}
 
 	// Yacht Devices format 9:06:35.596 R 09F80203 FF FC 88 CF 0A 00 FF FF
-	if (logLevel == FLAGS_LOG_YACHTDEVICES) {
+	else if (logLevel == FLAGS_LOG_YACHTDEVICES) {
 		if (rawLogFile.IsOpened()) {
 			rawLogFile.Write(wxDateTime::UNow().Format("%H:%M:%S.%l R "));
 			// Also LSB
@@ -1137,7 +1174,7 @@ void TwoCanDevice::LogReceivedFrames(const CanHeader *header, const byte *frame)
 	}
 
 	// Comma Separated Variable format 
-	if (logLevel == FLAGS_LOG_CSV) {
+	else if (logLevel == FLAGS_LOG_CSV) {
 		if (rawLogFile.IsOpened()) {
 			rawLogFile.Write(wxString::Format("%lu,%lu,%lu,%lu,", header->source, header->destination,header->pgn,header->priority));
 			for (int j = CONST_HEADER_LENGTH; j < CONST_FRAME_LENGTH; j++) {
@@ -1149,7 +1186,6 @@ void TwoCanDevice::LogReceivedFrames(const CanHeader *header, const byte *frame)
 		}
 		rawLogFile.Write("\r\n");
 	}
-
 }
 
 // Big switch statement to parse received NMEA 2000 messages
@@ -1177,7 +1213,7 @@ void TwoCanDevice::ParseMessage(const CanHeader header, const byte *payload) {
 		
 			case 60928: // Address Claim
 				// BUG BUG The bastards are using an address claim as a heartbeat !!
-				//wxLogMessage("TwoCan Device, ISO Request for Address Claim");
+				// wxLogMessage("TwoCan Device, ISO Request for Address Claim");
 				if ((header.destination == networkAddress) || (header.destination == CONST_GLOBAL_ADDRESS)) {
 					int returnCode;
 					returnCode = SendAddressClaim(networkAddress);
@@ -1340,32 +1376,36 @@ void TwoCanDevice::ParseMessage(const CanHeader header, const byte *payload) {
 		result = FALSE;
 		break;
 		
-	case 65305: // Navico Autopilot Status
-		result = DecodePGN65305(payload, header.source);
+	case 65305: // Manufacturer Proprietary, Navico Autopilot Status
+		if (header.source != networkAddress) {
+			result = DecodePGN65305(payload, header.source);
+		}
 		break;
 
-	case 65345: // Manufacturer Proprietary
+	case 65345: // Manufacturer Proprietary, Raymarine Evolution Autopilot Wind
 		result = DecodePGN65345(payload);
 		break;
 
-	case 65359: // Manufacturer Proprietary
+	case 65359: // Manufacturer Proprietary, Raymarine Evolution Autopilot Heading
 		result = DecodePGN65359(payload);
 		break;
 
-	case 65360: // Manufacturer Proprietary
+	case 65360: // Manufacturer Proprietary, Raymarine Evolution Autopilot Locked Heading
 		result = DecodePGN65360(payload);
 		break;
 
-	case 65379: // Manufacturer Proprietary
+	case 65379: // Manufacturer Proprietary, Raymarine Evolution Autopilot Mode
 		result = DecodePGN65379(payload);
 		break;
 
-	case 65380: // Manufacturer Proprietary
+	case 65380: // Manufacturer Proprietary, Simrad AC-12 Status
 		result = DecodePGN65380(payload);
 		break;
 
-	case 126208: // NMEA Group Function 
-		result = DecodePGN126208(payload);
+	case 126208: // NMEA Group Function
+		if (header.source != networkAddress) {
+			result = DecodePGN126208(payload);
+		}
 		break;
 
 	case 126992: // System Time
@@ -1646,13 +1686,13 @@ void TwoCanDevice::ParseMessage(const CanHeader header, const byte *payload) {
 		break;
 	
 	case 130065: // Route & Waypoint Service - Route List
-		if (supportedPGN & FLAGS_RTE) {
+		if (enableWaypoint == TRUE) {
 			result = DecodePGN130065(payload, &nmeaSentences);
 		}
 		break;
 
 	case 130074: // Route & Waypoint service - Waypoint List
-		if (supportedPGN & FLAGS_RTE) {
+		if (enableWaypoint == TRUE) {
 			result = DecodePGN130074(payload, &nmeaSentences);
 		}
 		break;
@@ -1699,10 +1739,8 @@ void TwoCanDevice::ParseMessage(const CanHeader header, const byte *payload) {
 		}
 		break;
 
-
-
 	case 130850: // Manufacturer Proprietary Fast Frame - only interested for Navico NAC-3 Autopilot integration
-		if (autopilotModel != AUTOPILOT_MODEL::NONE) {
+		if ((autopilotModel != AUTOPILOT_MODEL::NONE) && (header.source != networkAddress)) {
 			result = DecodePGN130850(payload, &nmeaSentences);
 		}
 		break;
@@ -1777,23 +1815,15 @@ int TwoCanDevice::DecodePGN60928(const byte *payload, DeviceInformation *deviceI
 }
 
 // Decode PGN 65240 ISO Commanded Address
+// Similar to PGN 60928 - ISO Address Claim, but with a network address field appended
 int TwoCanDevice::DecodePGN65240(const byte *payload, DeviceInformation *deviceInformation) {
 	if ((payload != NULL) && (deviceInformation != NULL)) {
-		byte *tmpBuf;
-		unsigned int tmp;
-
-		// Similar to PGN 60928 - ISO Address Claim, but with a network address field appended
-
-		tmpBuf = (byte *)malloc(4 * sizeof(byte));
-		memcpy(tmpBuf, payload, 4);
-		TwoCanUtils::ConvertByteArrayToInteger(tmpBuf, &tmp);
-		free(tmpBuf);
 
 		// Unique Identity Number 21 bits
-		deviceInformation->uniqueId = tmp & 0x1FFFFF;
-		
+		deviceInformation->uniqueId = (payload[0] | (payload[1] << 8) | (payload[2] << 16) | (payload[3] << 24)) & 0x1FFFFF;
+
 		// Manufacturer Code 11 bits
-		deviceInformation->manufacturerId = (tmp & 0xFFE00000) >> 21;
+		deviceInformation->manufacturerId = ((payload[0] | (payload[1] << 8) | (payload[2] << 16) | (payload[3] << 24)) & 0xFFE00000) >> 21;
 
 		// Not really fussed about these
 		// ISO ECU Instance 3 bits()
@@ -2089,8 +2119,6 @@ bool TwoCanDevice::DecodePGN65359(const byte* payload) {
 		return FALSE;
 	}
 }
-
-
 
 // Decode PGN 65360 Manufacturer Proprietary Single Frame Message
 // Seatalk Autopilot Locked Heading
@@ -2720,7 +2748,6 @@ bool TwoCanDevice::DecodePGN127233(const byte *payload, std::vector<wxString> *n
 //Heading to steer to destination waypoint
 
 //M = Magnetic, T = True
-
 
 bool TwoCanDevice::DecodePGN127237(const byte *payload, std::vector<wxString> *nmeaSentences) {
 	if (payload != NULL) {
@@ -4530,10 +4557,14 @@ bool TwoCanDevice::DecodePGN129285(const byte * payload, std::vector<wxString> *
 		unsigned short routeID;
 		routeID = payload[6] | (payload[7] << 8);
 
-		// I presume forward/reverse
+		// 0 - Forward, 1 - Reverse, 7 Not Available
 		byte direction; 
 		direction = (payload[8] & 0xE0) >> 5; 
 
+		if (direction > 1) {
+			// Most chartplotters transmit this PGN even though a route is not active, so bail out early
+			return FALSE;
+		}
 		byte supplementaryInfo;
 		supplementaryInfo = (payload[8] & 0x18) >> 3;
 
@@ -4581,23 +4612,27 @@ bool TwoCanDevice::DecodePGN129285(const byte * payload, std::vector<wxString> *
 				}
 			}
 					
-			double latitude = (payload[index] | (payload[index + 1] << 8) | (payload[index + 2] << 16) | (payload[index + 3] << 24)) * 1e-7;
-			int latitudeDegrees = trunc(latitude);
-			double latitudeMinutes = fabs(latitude - latitudeDegrees);
+			int latitude = payload[index] | (payload[index + 1] << 8) | (payload[index + 2] << 16) | (payload[index + 3] << 24);
+			double dLatitude = latitude * 1e-7;
+			int latitudeDegrees = trunc(dLatitude);
+			double latitudeMinutes = fabs(dLatitude - latitudeDegrees);
 
-			double longitude = (payload[index + 4] | (payload[index + 5] << 8) | (payload[index + 6] << 16) | (payload[index + 7] << 24)) * 1e-7;
-			int longitudeDegrees = trunc(longitude);
-			double longitudeMinutes = fabs(longitude - longitudeDegrees);
+			int longitude = payload[index + 4] | (payload[index + 5] << 8) | (payload[index + 6] << 16) | (payload[index + 7] << 24);
+			double dLongitude = longitude * 1e-7;
+			int longitudeDegrees = trunc(dLongitude);
+			double longitudeMinutes = fabs(dLongitude - longitudeDegrees);
 
 			index += 8;
 
-			// BUG BUG Do we use WaypointID or Waypoint Name ?? 
-			// Use the same (WaypointID) as used in the Route Sentence
-			nmeaSentences->push_back(wxString::Format("$IIWPL,%02d%05.2f,%c,%03d%05.2f,%c,%d",
-				abs(latitudeDegrees), fabs(latitudeMinutes), latitude >= 0 ? 'N' : 'S',
-				abs(longitudeDegrees), fabs(longitudeMinutes), longitude >= 0 ? 'E' : 'W',
-				waypointID));
+			if ((TwoCanUtils::IsDataValid(latitude)) && (TwoCanUtils::IsDataValid(longitude))) {
 
+				// BUG BUG Do we use WaypointID or Waypoint Name ?? 
+				// Use the same (WaypointID) as used in the Route Sentence
+				nmeaSentences->push_back(wxString::Format("$IIWPL,%02d%05.2f,%c,%03d%05.2f,%c,%d",
+					abs(latitudeDegrees), fabs(latitudeMinutes), latitude >= 0 ? 'N' : 'S',
+					abs(longitudeDegrees), fabs(longitudeMinutes), longitude >= 0 ? 'E' : 'W',
+					waypointID));
+			}
 		}
 
 		nmeaSentences->push_back(routeSentence);
@@ -5739,56 +5774,83 @@ bool TwoCanDevice::DecodePGN129810(const byte *payload, std::vector<wxString> *n
 	}
 }
 
-// decode PGN 130065 NMEA Route & Waypoint Service - Route List
+// Decode PGN 130065 NMEA Route & Waypoint Service - Route List
 bool TwoCanDevice::DecodePGN130065(const byte *payload, std::vector<wxString> *nmeaSentences) {
 	if (payload != NULL) {
 		
-		byte startRouteId;
-		startRouteId = payload[0];
-		
-		byte nItems;
-		nItems = payload[1];
+		unsigned short rps;
+		rps = payload[0] | (payload[1] << 8);
 
-        byte nRoutes;
-		nRoutes = payload[2];
+		unsigned short items;
+		items = payload[2] | (payload[3] << 8);
 
-        byte databaseId;
-		databaseId = payload[3];
-		
-		unsigned int index;
-		index = 4;
+		unsigned short routes;
+		routes = payload[4] | (payload[5] << 8);
 
-		for (unsigned int i = 0; i < nItems; i++) {
-			
-			byte routeId;
-			routeId = payload[index];
-			index += 1;
+		unsigned short databaseId;
+		databaseId = payload[6] | (payload[7] << 8);
 
-			// BUG BUG Are these null terminated ??
-			char routeName[8];
-			memcpy(routeName, &payload[index], 8);
-			index += 8;
+		if (TwoCanUtils::IsDataValid(items)) {
 
-			byte wpIdMethod;
-			wpIdMethod = (payload[index] & 0x30) >> 4;
+			int index = 8;
 
-			byte routeStatus;
-			routeStatus = (payload[index] & 0xC0 ) >> 6;
-			index += 1;
+			for (size_t i = 0; i < routes; i++) {
 
-			if (enableWaypoint == TRUE) {
-				PlugIn_Route route;
-				route.m_NameString = routeName;
-				route.m_GUID = GetNewGUID();
-				// What to do with
-				// route.m_StartString;
-    			// route.m_EndString;
-				AddPlugInRoute(&route, true);
+				unsigned short routeId;
+				routeId = payload[index] | (payload[index + 1]) << 8;
+				index += 2;
+
+				// Route Name
+				unsigned int routeNameLength;
+				routeNameLength = payload[index];
+				index += 1;
+
+				// BUG BUG What about Unicode ? Never seen any MFD's use Unicode.....
+				if (payload[index] == 0x01) {
+					index += 1;
+					if ((routeNameLength > 0) && (routeNameLength != UCHAR_MAX)) {
+						std::string routeName;
+						for (size_t j = 0; j < routeNameLength - 2; j++) {
+							routeName.append(1, (char)payload[index]);
+							index++;
+						}
+
+						// BUG BUG Implement a more complete method retrieving all of the waypoints
+						// given the route Id. However it would only be supported on Raymarine Axiom MFD's
+						if (enableWaypoint == TRUE) {
+							PlugIn_Route route;
+							route.m_NameString = routeName;
+							route.m_GUID = GetNewGUID();
+							// What to do with
+							// route.m_StartString;
+							// route.m_EndString;
+							//GetWaypointsInRoute(databaseId, routeId, std::vector<std::string> *wpts);
+
+							AddPlugInRoute(&route, true);
+						}
+#if defined (__WXMSW__)
+						OutputDebugString(wxString::Format("Route Name: %s\n", routeName));
+#endif
+					}
+				}
+
+				byte reserved;
+				byte wptMethod;
+				byte routeStatus;
+				reserved = payload[index] & 0x03;
+				wptMethod = (payload[index] & 0x0C) >> 2;
+				routeStatus = (payload[index] & 0xF0) >> 4;
+				index += 1;
+#if defined (__WXMSW__)
+				OutputDebugString(wxString::Format("Reserved: %d\n", reserved));
+				OutputDebugString(wxString::Format("Waypoint Method: %d (0 - In WP List, 1 - In Route)\n", wptMethod));
+				OutputDebugString(wxString::Format("Route Status: %d (0 - Active, 1 Inactive)\n", routeStatus));
+#endif
+
 			}
 
 		}
           
-        
 		return TRUE;
 	}
 	else {
@@ -5801,8 +5863,8 @@ bool TwoCanDevice::DecodePGN130065(const byte *payload, std::vector<wxString> *n
 bool TwoCanDevice::DecodePGN130074(const byte *payload, std::vector<wxString> *nmeaSentences) {
 	if (payload != NULL) {
 
-		unsigned short startingWaypointId;
-		startingWaypointId = payload[0] | (payload[1] << 8);
+		unsigned short rps;
+		rps = payload[0] | (payload[1] << 8);
 
 		unsigned short items;
 		items = payload[2] | (payload[3] << 8);
@@ -5819,8 +5881,6 @@ bool TwoCanDevice::DecodePGN130074(const byte *payload, std::vector<wxString> *n
 		unsigned int index;
 		index = 10;
 
-		// BUG BUG This is potentially broken, however I have never seen more than
-		// one waypoint sent, and I have never seen Unicode characters used.
 		for (size_t i = 0; i < validItems; i++) {
 			unsigned short waypointId;
 			waypointId = payload[index] | (payload[index + 1] << 8);
@@ -5867,7 +5927,8 @@ bool TwoCanDevice::DecodePGN130074(const byte *payload, std::vector<wxString> *n
 				waypoint.m_IsVisible = true;
 				waypoint.m_MarkName = waypointName;
 				// BUG BUG Should have a UI thingy to specify the default symbol
-				waypoint.m_IconName = "Symbol_Triangle";
+				// Bastards, Changed the name, from underscore to hyphen
+				waypoint.m_IconName = "Symbol-Triangle";
 				waypoint.m_GUID = GetNewGUID();
 				waypoint.m_lat = latitude;
 				waypoint.m_lon = longitude;
@@ -6296,7 +6357,7 @@ bool TwoCanDevice::DecodePGN130822(const byte *payload) {
 }
 
 // Decode PGN 130824 Manufacturer Proprietary Message
-// B&G Wind or Performance Data ??
+// B&G Performance Data
 bool TwoCanDevice::DecodePGN130824(const byte *payload) {
 	if (payload != nullptr) {
 
