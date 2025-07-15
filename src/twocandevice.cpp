@@ -51,6 +51,8 @@
 // 2.21 - 10/07/2024 - Fix AIS transceiverInformation (Garmin anomaly)
 // 2.22 - 22/07/2024 - Add PGN 129799 Radio Frequency, Mode and Power
 // 2.23 - 22/07/2024 - Support Raymarine Axiom Log Files, Fix PGN 130323 (typo)
+// 2.24 - 05/02/2025 - Fix GetUniqueNumber for SocketCAN
+// 2.3 - 17/03/2025 - Cleanup Autopilot stuff
 // Outstanding Features: 
 // 1. Rewrite/Port Adapter drivers to C++
 //
@@ -238,7 +240,21 @@ int TwoCanDevice::Init(wxString driverPath) {
 				}
 				else {
 					wxLogMessage(_T("TwoCan Device, Sent Product Information"));
-
+				}
+				// Request other devices to transmit their address & product details
+				returnCode = SendISORequest(CONST_GLOBAL_ADDRESS, 60928);
+				if (returnCode != TWOCAN_RESULT_SUCCESS) {
+					wxLogError(_T("TwoCan Device, Error Requesting Address Claim: %d"), returnCode);
+				}
+				else {
+					wxLogMessage(_T("TwoCan Device, Requested Address Claim"));
+				}
+				returnCode = SendISORequest(CONST_GLOBAL_ADDRESS, 126996);
+				if (returnCode != TWOCAN_RESULT_SUCCESS) {
+					wxLogError(_T("TwoCan Device, Error Requesting Product Information: %d"), returnCode);
+				}
+				else {
+					wxLogMessage(_T("TwoCan Device, Requested Product Information"));
 				}
 				// If we have at least successfully claimed an address and sent our product info, and the heartbeat is enabled, 
 				// start a timer that will send PGN 126993 NMEA Heartbeat every 60 seconds
@@ -247,6 +263,7 @@ int TwoCanDevice::Init(wxString driverPath) {
 					heartbeatTimer->Bind(wxEVT_TIMER, &TwoCanDevice::OnHeartbeat, this);
 					heartbeatTimer->Start(CONST_ONE_SECOND * 60, wxTIMER_CONTINUOUS);
 				}
+			
 				if (enableMusic) {
 					SendISORequest(CONST_GLOBAL_ADDRESS, 126998);
 				}
@@ -259,6 +276,8 @@ int TwoCanDevice::Init(wxString driverPath) {
 		deviceMode = FALSE;
 		enableGateway = FALSE;
 		enableHeartbeat = FALSE;
+		enableMusic = FALSE;
+		autopilotModel = AUTOPILOT_MODEL::NONE;
 	}
 	else {
 		wxLogError(_T("TwoCan Device, Error loading driver %s: %d"), driverPath, returnCode);
@@ -331,6 +350,21 @@ int TwoCanDevice::Init(wxString driverPath) {
 					}
 					else {
 						wxLogMessage(_T("TwoCan Device, Sent Product Information"));
+					}
+					// Request other devices to transmit their address & product details
+					returnCode = SendISORequest(CONST_GLOBAL_ADDRESS, 60928);
+					if (returnCode != TWOCAN_RESULT_SUCCESS) {
+						wxLogError(_T("TwoCan Device, Error Requesting Address Claim: %d"), returnCode);
+					}
+					else {
+						wxLogMessage(_T("TwoCan Device, Requested Address Claim"));
+					}
+					returnCode = SendISORequest(CONST_GLOBAL_ADDRESS, 126996);
+					if (returnCode != TWOCAN_RESULT_SUCCESS) {
+						wxLogError(_T("TwoCan Device, Error Requesting Product Information: %d"), returnCode);
+					}
+					else {
+						wxLogMessage(_T("TwoCan Device, Requested Product Information"));
 					}
 					// If we have at least successfully claimed an address and the heartbeat is enabled, 
 					// start a timer that will send PGN 126993 NMEA Heartbeat every 60 seconds
@@ -794,6 +828,7 @@ void TwoCanDevice::RaiseEvent(wxString sentence) {
 // 129795 - AIS Addressed Binary Message
 // 129797 - AIS Broadcast Binary Message
 // 129798 - AIS SAR Message
+// 129799 - Radio Transceiver Information
 // 129801 - AIS Addressed Safety Related Message
 // 129802 - AIS Broadcast Safety Related Message
 // 129808 - DSC Call Information
@@ -805,13 +840,14 @@ void TwoCanDevice::RaiseEvent(wxString sentence) {
 // 130577 - Direction Data
 // 130820 - Manufacturer Proprietary (Fusion Media Player)
 // 130822 - Manufacturer Proprietary
-// 130824 - Manufacturer Proprietary (NAC-3 Autopilot)
+// 130824 - Manufacturer Proprietary Fast Message (B&G Wind or Performance Data ??) 
+// 130850 - Manufacturer Proprietary Fast Message (Navico NAC3 Autopilot)
 
 // Checks whether a frame is a single frame message or multiframe Fast Packet message
 bool TwoCanDevice::IsFastMessage(const CanHeader header) {
 	static const unsigned int nmeafastMessages[] = { 65240, 126208, 126464, 126996, 126998, 127233, 127237, 127489, 127496, 127506, 128275, 129029, 129038, \
 	129039, 129040, 129041, 129284, 129285, 129540, 129793, 129794, 129795, 129797, 129798, 129799, 129801, 129802, 129808, 129809, 129810, 130065, 130074, 130323, \
-	130577, 130820, 130822, 130824 };
+	130577, 130820, 130822, 130824, 130850 };
 	for (size_t i = 0; i < sizeof(nmeafastMessages)/sizeof(unsigned int); i++) {
 		if (nmeafastMessages[i] == header.pgn) {
 			return TRUE;
@@ -1141,7 +1177,7 @@ void TwoCanDevice::ParseMessage(const CanHeader header, const byte *payload) {
 		
 			case 60928: // Address Claim
 				// BUG BUG The bastards are using an address claim as a heartbeat !!
-				wxLogMessage("TwoCan Device, ISO Request for Address Claim");
+				//wxLogMessage("TwoCan Device, ISO Request for Address Claim");
 				if ((header.destination == networkAddress) || (header.destination == CONST_GLOBAL_ADDRESS)) {
 					int returnCode;
 					returnCode = SendAddressClaim(networkAddress);
@@ -1304,6 +1340,34 @@ void TwoCanDevice::ParseMessage(const CanHeader header, const byte *payload) {
 		result = FALSE;
 		break;
 		
+	case 65305: // Navico Autopilot Status
+		result = DecodePGN65305(payload, header.source);
+		break;
+
+	case 65345: // Manufacturer Proprietary
+		result = DecodePGN65345(payload);
+		break;
+
+	case 65359: // Manufacturer Proprietary
+		result = DecodePGN65359(payload);
+		break;
+
+	case 65360: // Manufacturer Proprietary
+		result = DecodePGN65360(payload);
+		break;
+
+	case 65379: // Manufacturer Proprietary
+		result = DecodePGN65379(payload);
+		break;
+
+	case 65380: // Manufacturer Proprietary
+		result = DecodePGN65380(payload);
+		break;
+
+	case 126208: // NMEA Group Function 
+		result = DecodePGN126208(payload);
+		break;
+
 	case 126992: // System Time
 		if (supportedPGN & FLAGS_ZDA) {
 			result = DecodePGN126992(payload, &nmeaSentences);
@@ -1635,6 +1699,14 @@ void TwoCanDevice::ParseMessage(const CanHeader header, const byte *payload) {
 		}
 		break;
 
+
+
+	case 130850: // Manufacturer Proprietary Fast Frame - only interested for Navico NAC-3 Autopilot integration
+		if (autopilotModel != AUTOPILOT_MODEL::NONE) {
+			result = DecodePGN130850(payload, &nmeaSentences);
+		}
+		break;
+
 	default:
 		// BUG BUG Should we log an unsupported PGN error ??
 		// No NMEA 0183 sentences to pass onto OpenCPN
@@ -1767,7 +1839,66 @@ bool TwoCanDevice::DecodePGN65280(const byte *payload) {
 		byte industryCode;
 		industryCode = (payload[1] & 0xE0) >> 5;
 		
-		return TRUE;
+		switch (manufacturerId) {
+			case 1851: // Raymarine
+			break;
+			case 1855: // Furuno
+			break;
+			case 229: // Garmin
+			break;
+			case 275: // Navico
+			break;
+			case 382: // B&G
+			break;
+			case 419: // Fusion
+			break;
+			case 1857: // Simrad
+			break;
+		}
+
+		return FALSE;  // Nothing to return
+	}
+	else {
+		return FALSE;
+	}
+}
+
+// Decode PGN65305 Manufacturer Proprietary - Navico Autopilot Status
+bool TwoCanDevice::DecodePGN65305(const byte* payload, const int address) {
+	if (payload != nullptr) {
+
+		unsigned int manufacturerId;
+		manufacturerId = payload[0] | ((payload[1] & 0x07) << 8);
+
+		byte industryCode;
+		industryCode = (payload[1] & 0xE0) >> 5;
+
+		switch (manufacturerId) {
+			case 229: // Garmin
+			break;
+
+			case 275: // Navico
+			break;
+
+			case 382: // B & G
+			break;
+			case 419: // Fusion
+			break;
+			case 1857: //Simrad
+			{
+				if (autopilotModel != AUTOPILOT_MODEL::NONE) {
+					wxString jsonResponse;
+					if (twoCanAutopilot->DecodeNAC3Status(payload, address, &jsonResponse)) {
+						if (jsonResponse.Length() > 0) {
+							SendPluginMessage(_T("TWOCAN_AUTOPILOT_RESPONSE"), jsonResponse);
+						}
+					}
+				}
+			}
+			break;
+		}
+
+		return FALSE; // Nothing to return
 	}
 	else {
 		return FALSE;
@@ -1784,7 +1915,311 @@ bool TwoCanDevice::DecodePGN65309(const byte *payload) {
 		byte industryCode;
 		industryCode = (payload[1] & 0xE0) >> 5;
 
-		
+		switch (manufacturerId) {
+			case 1851: // Raymarine
+			break;
+
+			case 1855: // Furuno
+			break;
+
+			case 229: // Garmin
+			break;
+
+			case 275: // Navico
+			break;
+
+			case 382: { // B&G WS320 Battery Status
+				byte status = payload[2];
+				byte batteryStatus = payload[3];
+				byte batteryCharge = payload[4];
+				unsigned short reservedA = payload[5] | (payload[6] << 8);
+				byte reservedB = payload[7];
+				// BUG BUG Do something
+			break;
+			}
+
+			case 419: // Fusion
+			break;
+
+			case 1857: // Simrad
+			break;
+		}
+
+		return FALSE;  // Nothing to return
+	}
+	else {
+		return FALSE;
+	}
+}
+
+// Decode PGN 65312 Manufacturer Proprietary
+// B&G WS320 Wireless Status
+bool TwoCanDevice::DecodePGN65312(const byte* payload) {
+	if (payload != nullptr) {
+
+		unsigned int manufacturerId;
+		manufacturerId = payload[0] | ((payload[1] & 0x07) << 8);
+
+		byte industryCode;
+		industryCode = (payload[1] & 0xE0) >> 5;
+
+		switch (manufacturerId) {
+			case 1851: // Raymarine
+			break;
+
+			case 1855: // Furuno
+			break;
+
+			case 229: // Garmin
+			break;
+
+			case 275: // Navico
+			break;
+
+			case 382: { // B&G WS320 Wireless Signal Strenghth
+				byte status = payload[2];
+				byte wireless = payload[3];
+				int reservedA = payload[4] | (payload[5] << 8) | (payload[6] << 16) | (payload[7] << 24);
+				// BUG BUG Do Something
+			break;
+			}
+
+			case 419: // Fusion
+			break;
+
+			case 1857: // Simrad
+			break;
+		}
+		return FALSE;  // Nothing to return
+	}
+	else {
+		return FALSE;
+	}
+}
+
+// Decode PGN 65345 Manufacturer Proprietary Single Frame Message
+// Seatalk Wind Reference
+bool TwoCanDevice::DecodePGN65345(const byte* payload) {
+	if (payload != nullptr) {
+
+		unsigned int manufacturerId;
+		manufacturerId = payload[0] | ((payload[1] & 0x07) << 8);
+
+		byte industryCode;
+		industryCode = (payload[1] & 0xE0) >> 5;
+
+		switch (manufacturerId) {
+			case 1851: { // Raymarine
+				if (autopilotModel != AUTOPILOT_MODEL::NONE) {
+					wxString jsonResponse;
+					if (twoCanAutopilot->DecodeRaymarineAutopilotWind(65345, payload, &jsonResponse)) {
+						if (jsonResponse.Length() > 0) {
+							SendPluginMessage(_T("TWOCAN_AUTOPILOT_RESPONSE"), jsonResponse);
+						}
+					}
+				}
+			break;
+			}
+
+			case 1855: // Furuno
+			break;
+
+			case 229: // Garmin
+			break;
+
+			case 275: // Navico
+			break;
+
+			case  382: //B & G
+			break;
+
+			case 419: // Fusion
+			break;
+
+			case 1857: // Simrad
+			break;
+		}
+		return FALSE;  // Nothing to return
+	}
+	else {
+		return FALSE;
+	}
+}
+
+
+// Decode PGN 65359 Manufacturer Proprietary Single Frame Message
+// Seatalk Autopilot Heading
+bool TwoCanDevice::DecodePGN65359(const byte* payload) {
+	if (payload != nullptr) {
+
+		unsigned int manufacturerId;
+		manufacturerId = payload[0] | ((payload[1] & 0x07) << 8);
+
+		byte industryCode;
+		industryCode = (payload[1] & 0xE0) >> 5;
+
+		switch (manufacturerId) {
+		case 1851: { // Raymarine
+			if (autopilotModel != AUTOPILOT_MODEL::NONE) {
+				wxString jsonResponse;
+				if (twoCanAutopilot->DecodeRaymarineAutopilotHeading(65359, payload, &jsonResponse)) {
+					if (jsonResponse.Length() > 0) {
+						SendPluginMessage(_T("TWOCAN_AUTOPILOT_RESPONSE"), jsonResponse);
+					}
+				}
+			}
+			break;
+		}
+		case 1855: // Furuno
+			break;
+		case 229: // Garmin
+			break;
+		case 275: // Navico
+			break;
+		case 382: //B & G
+			break;
+		case 419: // Fusion
+			break;
+		case 1857: // Simrad
+			break;
+		}
+		return FALSE;  // Nothing to return
+	}
+	else {
+		return FALSE;
+	}
+}
+
+
+
+// Decode PGN 65360 Manufacturer Proprietary Single Frame Message
+// Seatalk Autopilot Locked Heading
+bool TwoCanDevice::DecodePGN65360(const byte* payload) {
+	if (payload != nullptr) {
+
+		unsigned int manufacturerId;
+		manufacturerId = payload[0] | ((payload[1] & 0x07) << 8);
+
+		byte industryCode;
+		industryCode = (payload[1] & 0xE0) >> 5;
+
+		switch (manufacturerId) {
+		case 1851: { // Raymarine
+			if (autopilotModel != AUTOPILOT_MODEL::NONE) {
+				wxString jsonResponse;
+				if (twoCanAutopilot->DecodeRaymarineAutopilotHeading(65360, payload, &jsonResponse)) {
+					if (jsonResponse.Length() > 0) {
+						SendPluginMessage(_T("TWOCAN_AUTOPILOT_RESPONSE"), jsonResponse);
+					}
+				}
+			}
+			break;
+		}
+		case 1855: // Furuno
+			break;
+		case 229: // Garmin
+			break;
+		case 275: // Navico
+			break;
+		case  382: //B & G
+			break;
+		case 419: // Fusion
+			break;
+		case 1857: // Simrad
+			break;
+		}
+		return FALSE;  // Nothing to return
+	}
+	else {
+		return FALSE;
+	}
+}
+
+// Decode PGN 65379 Manufacturer Proprietary Single Frame Message
+// Seatalk Autopilot Mode
+bool TwoCanDevice::DecodePGN65379(const byte* payload) {
+	if (payload != nullptr) {
+
+		unsigned int manufacturerId;
+		manufacturerId = payload[0] | ((payload[1] & 0x07) << 8);
+
+		byte industryCode;
+		industryCode = (payload[1] & 0xE0) >> 5;
+
+		switch (manufacturerId) {
+		case 1851: { // Raymarine
+			if (autopilotModel != AUTOPILOT_MODEL::NONE) {
+				wxString jsonResponse;
+				if (twoCanAutopilot->DecodeRaymarineAutopilotMode(payload, &jsonResponse)) {
+					if (jsonResponse.Length() > 0) {
+						SendPluginMessage(_T("TWOCAN_AUTOPILOT_RESPONSE"), jsonResponse);
+					}
+				}
+			}
+			break;
+		}
+		case 1855: // Furuno
+			break;
+		case 229: // Garmin
+			break;
+		case 275: // Navico
+			break;
+		case  382: //B & G
+			break;
+		case 419: // Fusion
+			break;
+		case 1857: // Simrad
+			break;
+		}
+		return FALSE;  // Nothing to return
+	}
+	else {
+		return FALSE;
+	}
+}
+
+// Decode PGN 65380 Manufacturer Proprietary Single Frame Message
+// Simrad Autopilot
+bool TwoCanDevice::DecodePGN65380(const byte* payload) {
+	if (payload != nullptr) {
+
+		unsigned int manufacturerId;
+		manufacturerId = payload[0] | ((payload[1] & 0x07) << 8);
+
+		byte industryCode;
+		industryCode = (payload[1] & 0xE0) >> 5;
+
+		switch (manufacturerId) {
+		case 1851: // Raymarine
+			break;
+
+		case 1855: // Furuno
+			break;
+
+		case 229: // Garmin
+			break;
+
+		case 275: // Navico
+			break;
+
+		case  382: //B & G
+			break;
+
+		case 419: // Fusion
+			break;
+
+		case 1857: {// Simrad
+			if (autopilotModel != AUTOPILOT_MODEL::NONE) {
+				wxString jsonResponse;
+				if (twoCanAutopilot->DecodeAC12Autopilot(payload, &jsonResponse)) {
+					if (jsonResponse.Length() > 0) {
+						SendPluginMessage(_T("TWOCAN_AUTOPILOT_RESPONSE"), jsonResponse);
+					}
+				}
+			}
+			break;
+		}
+		}
 		return FALSE;  // Nothing to return
 	}
 	else {
@@ -1793,22 +2228,174 @@ bool TwoCanDevice::DecodePGN65309(const byte *payload) {
 }
 
 // Decode PGN 126720 Manufacturer Proprietary
-// BUG BUG Watch out for data loops eg. Fusion Media Control
-bool TwoCanDevice::DecodePGN126720(const byte *payload) {
+bool TwoCanDevice::DecodePGN126720(const byte * payload) {
 	if (payload != nullptr) {
 
 		unsigned int manufacturerId;
 		manufacturerId = payload[0] | ((payload[1] & 0x07) << 8);
 
 		byte industryCode;
-		industryCode = (payload[1] & 0xE0) >> 5; //Should be 4 - Marine
+		industryCode = (payload[1] & 0xE0) >> 5; //Should match 4 - Marine
+	
+		switch (manufacturerId) {
+			case 1851: { // Raymarine
+				if (autopilotModel != AUTOPILOT_MODEL::NONE) {
+					wxString jsonResponse;
+					// Raymarine encodes seatalk datagrams inside PGN 126720. Perhaps this is what the Seatalk <-> SeatalkNG gateway does ?
+					if (twoCanAutopilot->DecodeRaymarineSeatalk(payload, &jsonResponse)) {
+						if (jsonResponse.Length() > 0) {
+							SendPluginMessage(_T("TWOCAN_AUTOPILOT_RESPONSE"), jsonResponse);
+						}
+					}
+				}
+			break;
+			}
 
-		return FALSE;
+			case 1855: // Furuno
+			break;
+
+			case 229: // Garmin
+			break;
+
+			case 275: // Navico
+			break;
+
+			case 382: // B&G
+			break;
+
+			case 419:
+				// Fusion - Note Fusion uses PGN 126720 to transmit commands from the remote control to the media player.
+				// We don't decode them, as we generate them in twocanmedia.cpp to control a media player		
+			break;
+
+			case 1857: // Simrad
+				break;
+		}
+		return FALSE;  // Nothing to return
 	}
 	else {
 		return FALSE;
 	}
 }
+
+// Decode PGN 126208 NMEA Group Function
+// Only doing this to pretend to be an Axiom MFD
+bool TwoCanDevice::DecodePGN126208(const byte* payload) {
+
+	if (payload != NULL) {
+		// Only interested in a special Raymarine case
+		byte functionCode;
+		functionCode = payload[0];
+
+		unsigned int requestedPGN;
+		requestedPGN = payload[1] | (payload[2] << 8) | (payload[3] << 16);
+
+		unsigned int timerInterval;
+		timerInterval = payload[4] | (payload[5] << 8) | (payload[6] << 16) | (payload[7] << 24);
+
+		short timerOffset;
+		timerOffset = payload[8] | (payload[9] << 8);
+
+		switch (functionCode) {
+
+		case GROUP_FUNCTION_REQUEST:
+
+			switch (requestedPGN) {
+
+
+			case 126720: // Only interested for Raymarine Axion
+				/*
+				00 00 EF 01 FF FF FF FF
+				FF FF 05 01 3B 07 03 04
+				04 F0 05 7C 06 00
+				Group Function Code: 0, (Request)
+				Requested PGN: 126720
+				Timer Interval: 0xFFFFFFFF
+				Timer Offset: 0xFFFF
+				Number of Pairs: 5
+
+				Also Seen
+				00 00 EF 01 FF FF FF FF
+				FF FF 04 01 3B 07 03 04
+				04 5C 05 00
+				Group Function Code: 0, (Request)
+				Requested PGN: 126720
+				Timer Interval: 0xFFFFFFFF
+				Timer Offset: 0xFFFF
+				Number of Pairs: 4
+
+
+			*/
+
+				byte numberOfPairs;
+				numberOfPairs = payload[10];
+
+				byte pairOne;
+				pairOne = payload[11];
+
+				unsigned short valueOne; // This is the manufacturer code
+				valueOne = payload[12] | (payload[13] << 8);
+
+				byte pairTwo;
+				pairTwo = payload[14];
+
+				byte valueTwo;
+				valueTwo = payload[15];
+
+				byte pairThree;
+				pairThree = payload[16];
+
+				byte valueThree;
+				valueThree = payload[17];
+
+				// Raymarine
+				if ((pairOne == 1) && (valueOne == MANUFACTURER_CODE_RAYMARINE)) {
+					// Assume pair two == 4, Marine
+					if ((pairThree == 4) && (valueThree == 0x5C)) {
+
+						byte pairFour;
+						pairFour = payload[16];
+
+						byte valueFour;
+						valueFour = payload[17];
+
+						if ((pairFour == 5) && (valueFour == 0x00)) {
+							// Raymarine ID
+							//SendRaymarineId();
+						}
+					}
+				}
+
+				break;
+
+			default:
+				break;
+			}
+
+			break;
+
+		case GROUP_FUNCTION_COMMAND:
+			break;
+
+		case GROUP_FUNCTION_ACKNOWLEDGE:
+			break;
+
+		case GROUP_FUNCTION_READ:
+			break;
+
+		case GROUP_FUNCTION_READ_REPLY:
+			break;
+
+		case GROUP_FUNCTION_WRITE:
+			break;
+
+		case GROUP_FUNCTION_WRITE_REPLY:
+			break;
+		}
+	}
+	return FALSE;
+}
+
 
 // Decode PGN 126992 NMEA System Time
 // $--ZDA, hhmmss.ss, xx, xx, xxxx, xx, xx*hh<CR><LF>
@@ -1868,16 +2455,16 @@ bool TwoCanDevice::DecodePGN126993(const int source, const byte *payload) {
 		byte counter;
 		counter = payload[2];
 
-		// BUG BUG following are not correct
+		// BUG BUG following may not be correct
 
 		byte class1CanState;
-		class1CanState = payload[3] & 0x07;
+		class1CanState = payload[3] & 0x03;
 
 		byte class2CanState;
-		class2CanState = (payload[3] & 0x38) >> 3;
+		class2CanState = (payload[3] & 0x0C) >> 2;
 		
 		byte equipmentState;
-		equipmentState = (payload[3] & 0x40) >> 6;
+		equipmentState = (payload[3] & 0x30) >> 4;
 
 		// BUG BUG Remove for production once this has been tested
 #ifndef NDEBUG
@@ -2235,6 +2822,12 @@ bool TwoCanDevice::DecodePGN127245(const byte *payload, std::vector<wxString> *n
 		if (TwoCanUtils::IsDataValid(position)) {
 			// Main (or Starboard Rudder
 			if ((instance == 0) || (instance == UCHAR_MAX)) { 
+
+				if ((autopilotModel != AUTOPILOT_MODEL::NONE) && (twoCanAutopilot != nullptr)) {
+					wxString jsonResponse;
+					twoCanAutopilot->EncodeRudderAngle(RADIANS_TO_DEGREES((float)position / 10000), &jsonResponse);
+					SendPluginMessage("TWOCAN_AUTOPILOT_RESPONSE", jsonResponse);
+				}
 				nmeaSentences->push_back(wxString::Format("$IIRSA,%.2f,A,0.0,V", RADIANS_TO_DEGREES((float)position / 10000)));
 				return TRUE;
 			}
@@ -5683,6 +6276,18 @@ bool TwoCanDevice::DecodePGN130822(const byte *payload) {
 		byte industryCode;
 		industryCode = (payload[1] & 0xE0) >> 5;
 
+		switch (manufacturerId) {
+		case 229: // Garmin
+			break;
+		case 275: // Navico
+			break;
+		case  382: //B & G
+			break;
+		case 419: // Fusion
+			break;
+		case 1857: // Simrad
+			break;
+		}
 		return FALSE;
 	}
 	else {
@@ -5690,6 +6295,8 @@ bool TwoCanDevice::DecodePGN130822(const byte *payload) {
 	}
 }
 
+// Decode PGN 130824 Manufacturer Proprietary Message
+// B&G Wind or Performance Data ??
 bool TwoCanDevice::DecodePGN130824(const byte *payload) {
 	if (payload != nullptr) {
 
@@ -5698,7 +6305,19 @@ bool TwoCanDevice::DecodePGN130824(const byte *payload) {
 
 		byte industryCode;
 		industryCode = (payload[1] & 0xE0) >> 5;
-
+		
+		switch (manufacturerId) {
+		case 229: // Garmin
+			break;
+		case 275: // Navico
+			break;
+		case  382: //B & G
+			break;
+		case 419: // Fusion
+			break;
+		case 1857: // Simrad
+			break;
+		}
 		return FALSE;
 	}
 	else {
@@ -5706,7 +6325,46 @@ bool TwoCanDevice::DecodePGN130824(const byte *payload) {
 	}
 }
 
+// Decode PGN 130850 Manufacturer Proprietary Message
+// At present return FALSE, because there are no NMEA 183 sentences to generate/send
+// Initially implemented to support TwoCanAutopilot control of Navico NAC3 Autopilots
+bool TwoCanDevice::DecodePGN130850(const byte* payload, std::vector<wxString>* nmeaSentences) {
+	if (payload != nullptr) {
 
+		unsigned int manufacturerId;
+		manufacturerId = payload[0] | ((payload[1] & 0x07) << 8);
+
+		byte industryCode;
+		industryCode = (payload[1] & 0xE0) >> 5;
+
+		switch (manufacturerId) {
+		case 229: // Garmin
+			break;
+		case 275: // Navico
+			break;
+		case  382: //B & G
+			break;
+		case 419: // Fusion
+			break;
+		case 1857: // Simrad
+		{
+			if (autopilotModel != AUTOPILOT_MODEL::NONE) {
+				wxString jsonResponse;
+				if (twoCanAutopilot->DecodeNAC3Alarm(payload, &jsonResponse)) {
+					if (jsonResponse.Length() > 0) {
+						SendPluginMessage(_T("TWOCAN_AUTOPILOT_RESPONSE"), jsonResponse);
+					}
+				}
+			}
+		}
+		break;
+		}
+		return FALSE;
+	}
+	else {
+		return FALSE;
+	}
+}
 
 // Send an ISO Request
 int TwoCanDevice::SendISORequest(const byte destination, const unsigned int pgn) {
@@ -5999,6 +6657,7 @@ wxString TwoCanDevice::ComputeChecksum(wxString sentence) {
 }
 
 // Fragment a Fast Packet Message into 8 byte payload chunks
+// BUG BUG Investigate refactoring, deduplicating and using function in twocanutils
 int TwoCanDevice::FragmentFastMessage(CanHeader *header, unsigned int payloadLength, byte *payload) {
 	unsigned int id;
 	int returnCode;

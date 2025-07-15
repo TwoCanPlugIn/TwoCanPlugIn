@@ -253,13 +253,41 @@
 #define FLAGS_LOG_CANDUMP 3 // Candump, a Linux utility
 #define FLAGS_LOG_YACHTDEVICES 4 // Found some samples from their Voyage Data Recorder
 #define FLAGS_LOG_CSV 5 // Comma Separted Variables
+#define FLAGS_LOG_ACTISENSE 6 // Actisense EBL Format
 
 // Bit values to determine in what Autpilot Model is selected
-#define FLAGS_AUTOPILOT_NONE 0
-#define FLAGS_AUTOPILOT_GARMIN 1 
-#define FLAGS_AUTOPILOT_RAYMARINE 2 
-#define FLAGS_AUTOPILOT_NAVICO 3 
-#define FLAGS_AUTOPILOT_FURUNO 4
+typedef enum AUTOPILOT_MODEL {
+	NONE = 0,
+	GARMIN = 1, 
+	RAYMARINE = 2, 
+	SIMRAD = 3,
+	NAVICO = 4,
+	FURUNO = 5
+} AUTOPILOT_MODEL;
+
+// NMEA 2000 PGN 126208 Group Function Commands
+#define GROUP_FUNCTION_REQUEST 0
+#define GROUP_FUNCTION_COMMAND 1
+#define GROUP_FUNCTION_ACKNOWLEDGE 2
+#define GROUP_FUNCTION_READ 3
+#define GROUP_FUNCTION_READ_REPLY 4
+#define GROUP_FUNCTION_WRITE 5
+#define GROUP_FUNCTION_WRITE_REPLY 6
+
+// Manufacturer Codes
+// These are also defined in twocansettings as a hashmap
+#define MANUFACTURER_CODE_RAYMARINE 1851
+#define MANUFACTURER_CODE_SIMRAD 1857
+#define MANUFACTURER_CODE_GARMIN 229
+#define MANUFACTURER_CODE_NAVICO 275
+#define MANUFACTURER_CODE_BANDG 381
+#define MANUFACTURER_CODE_FURUNO 1855
+#define MANUFACTURER_CODE_AIRMAR 135
+#define MANUFACTURER_CODE_FUSION 419
+#define MANUFACTURER_CODE_ICOM 315
+#define MANUFACTURER_CODE_LOWRANCE 140
+#define MANUFACTURER_CODE_MARETRON 137
+#define MANUFACTURER_CODE_TWOCAN 2019
 
 // Bit values to match 2000 Active Mode features and the options checklistbox control
 #define FLAGS_MODE_HEARTBEAT 0

@@ -33,9 +33,6 @@
 // TwoCan device, which is our implementation of a NMEA 2000 device (Note also includes ocpnplugin.h)
 #include "twocandevice.h"
 
-// TwoCan Autopilot (Note also includes the autopilot dialog)
-#include "twocanautopilot.h"
-
 // Icons Use png2wx.pl perl script to convert png images to wxWidgets memory streams
 #include "twocanicons.h"
 
@@ -83,8 +80,8 @@ bool enableGateway;
 bool enableSignalK;
 // If we can control a Fusion Media Player
 bool enableMusic;
-// If we are in Active Mode, what model of autopilot we control. 0 - None, 1, Garmin, 2 Navico, 3 Raymarine
-int autopilotModel; 
+// If we are in Active Mode, what model of autopilot we control. 0 - None, 1, Garmin, 2 Raymarine, 3 Simrad, 4 Navico, 5 Furuno
+AUTOPILOT_MODEL autopilotModel; 
 // If any logging is to be performed and in what format (twocan raw, candump, canboat, yacht devices or csv)
 int logLevel;
 // A 29bit number that uniqiuely identifies the TwoCan device if it is an Active Device

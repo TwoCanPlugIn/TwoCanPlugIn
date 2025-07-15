@@ -193,7 +193,7 @@ extern bool enableHeartbeat;
 extern bool enableGateway;
 
 // If we are in active mode, whether we can control an autopilot
-extern int autopilotModel;
+extern AUTOPILOT_MODEL autopilotModel;
 
 // If we are in active mode, whether we can control a Fusion Media Player
 extern bool enableMusic;
@@ -243,6 +243,7 @@ protected:
 	void OnCancel(wxCommandEvent &event);
 	void OnRightClick(wxMouseEvent& event);
 	void OnExportWaypoint(wxCommandEvent &event);
+	void OnDoubleClick(wxGridEvent& event);
 
 private:
 	void SaveSettings(void);

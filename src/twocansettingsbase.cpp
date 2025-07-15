@@ -1,5 +1,5 @@
 ///////////////////////////////////////////////////////////////////////////
-// C++ code generated with wxFormBuilder (version Oct 26 2018)
+// C++ code generated with wxFormBuilder (version 4.2.1-0-g80c4cb6)
 // http://www.wxformbuilder.org/
 //
 // PLEASE DO *NOT* EDIT THIS FILE!
@@ -82,10 +82,10 @@ TwoCanSettingsBase::TwoCanSettingsBase( wxWindow* parent, wxWindowID id, const w
 	dataGridNetwork->SetColSize( 2, 120 );
 	dataGridNetwork->EnableDragColMove( false );
 	dataGridNetwork->EnableDragColSize( true );
-	dataGridNetwork->SetColLabelSize( 30 );
 	dataGridNetwork->SetColLabelValue( 0, wxT("Unique Id") );
 	dataGridNetwork->SetColLabelValue( 1, wxT("Manufacturer") );
 	dataGridNetwork->SetColLabelValue( 2, wxT("Model Id") );
+	dataGridNetwork->SetColLabelSize( 30 );
 	dataGridNetwork->SetColLabelAlignment( wxALIGN_LEFT, wxALIGN_CENTER );
 
 	// Rows
@@ -132,6 +132,17 @@ TwoCanSettingsBase::TwoCanSettingsBase( wxWindow* parent, wxWindowID id, const w
 
 	sizerPanelDevice->Add( sizerDevice, 0, wxEXPAND, 5 );
 
+	wxStaticBoxSizer* sizerRawLogging;
+	sizerRawLogging = new wxStaticBoxSizer( new wxStaticBox( panelDevice, wxID_ANY, wxT("Raw Logging") ), wxHORIZONTAL );
+
+	wxArrayString cmbLoggingChoices;
+	cmbLogging = new wxChoice( sizerRawLogging->GetStaticBox(), wxID_ANY, wxDefaultPosition, wxDefaultSize, cmbLoggingChoices, 0 );
+	cmbLogging->SetSelection( 0 );
+	sizerRawLogging->Add( cmbLogging, 0, wxALL, 5 );
+
+
+	sizerPanelDevice->Add( sizerRawLogging, 0, wxEXPAND, 5 );
+
 	wxStaticBoxSizer* sizerDetails;
 	sizerDetails = new wxStaticBoxSizer( new wxStaticBox( panelDevice, wxID_ANY, wxT("NMEA 2000 Device Details") ), wxVERTICAL );
 
@@ -166,36 +177,31 @@ TwoCanSettingsBase::TwoCanSettingsBase( wxWindow* parent, wxWindowID id, const w
 
 	sizerPanelDevice->Add( sizerDetails, 0, wxEXPAND, 5 );
 
-	wxStaticBoxSizer* sizerRawLogging;
-	sizerRawLogging = new wxStaticBoxSizer( new wxStaticBox( panelDevice, wxID_ANY, wxT("Raw Logging") ), wxHORIZONTAL );
-
-	wxArrayString cmbLoggingChoices;
-	cmbLogging = new wxChoice( sizerRawLogging->GetStaticBox(), wxID_ANY, wxDefaultPosition, wxDefaultSize, cmbLoggingChoices, 0 );
-	cmbLogging->SetSelection( 0 );
-	sizerRawLogging->Add( cmbLogging, 0, wxALL, 5 );
-
-
-	sizerPanelDevice->Add( sizerRawLogging, 0, wxEXPAND, 5 );
-
 
 	panelDevice->SetSizer( sizerPanelDevice );
 	panelDevice->Layout();
 	sizerPanelDevice->Fit( panelDevice );
 	notebookTabs->AddPage( panelDevice, wxT("Device"), false );
 	panelAutopilot = new wxPanel( notebookTabs, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL );
-	wxStaticBoxSizer* sizerAutopilot;
-	sizerAutopilot = new wxStaticBoxSizer( new wxStaticBox( panelAutopilot, wxID_ANY, wxT("NMEA 2000 Autopilot Settings") ), wxVERTICAL );
+	wxBoxSizer* sizerPanelAutopilot;
+	sizerPanelAutopilot = new wxBoxSizer( wxVERTICAL );
 
-	wxString rdoBoxAutopilotChoices[] = { wxT("None"), wxT("Garmin"), wxT("Raymarine"), wxT("Navico (B&&G, Simrad)") };
+	wxBoxSizer* sizerAutopilot;
+	sizerAutopilot = new wxBoxSizer( wxVERTICAL );
+
+	wxString rdoBoxAutopilotChoices[] = { wxT("None"), wxT("Garmin (Reactor)"), wxT("Raymarine (Evo)"), wxT("Simrad (AC-12)"), wxT("Navico (NAC-3)"), wxT("Furuno") };
 	int rdoBoxAutopilotNChoices = sizeof( rdoBoxAutopilotChoices ) / sizeof( wxString );
-	rdoBoxAutopilot = new wxRadioBox( sizerAutopilot->GetStaticBox(), wxID_ANY, wxT("Autopilot Model"), wxDefaultPosition, wxDefaultSize, rdoBoxAutopilotNChoices, rdoBoxAutopilotChoices, 1, wxRA_SPECIFY_COLS );
-	rdoBoxAutopilot->SetSelection( 1 );
+	rdoBoxAutopilot = new wxRadioBox( panelAutopilot, wxID_ANY, wxT("Autopilot Model"), wxDefaultPosition, wxDefaultSize, rdoBoxAutopilotNChoices, rdoBoxAutopilotChoices, 1, wxRA_SPECIFY_COLS );
+	rdoBoxAutopilot->SetSelection( 0 );
 	sizerAutopilot->Add( rdoBoxAutopilot, 0, wxALL, 5 );
 
 
-	panelAutopilot->SetSizer( sizerAutopilot );
+	sizerPanelAutopilot->Add( sizerAutopilot, 1, wxEXPAND, 5 );
+
+
+	panelAutopilot->SetSizer( sizerPanelAutopilot );
 	panelAutopilot->Layout();
-	sizerAutopilot->Fit( panelAutopilot );
+	sizerPanelAutopilot->Fit( panelAutopilot );
 	notebookTabs->AddPage( panelAutopilot, wxT("Autopilot"), false );
 	panelDebug = new wxPanel( notebookTabs, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL );
 	wxBoxSizer* sizerPanelDebug;
@@ -255,7 +261,7 @@ TwoCanSettingsBase::TwoCanSettingsBase( wxWindow* parent, wxWindowID id, const w
 	sizerTextAbout->Add( txtAbout, 0, wxALL, 5 );
 
 
-	sizerAbout->Add( sizerTextAbout, 0, wxFIXED_MINSIZE, 5 );
+	sizerAbout->Add( sizerTextAbout, 1, wxFIXED_MINSIZE, 5 );
 
 
 	panelAbout->SetSizer( sizerAbout );
@@ -297,6 +303,7 @@ TwoCanSettingsBase::TwoCanSettingsBase( wxWindow* parent, wxWindowID id, const w
 	cmbInterfaces->Connect( wxEVT_COMMAND_CHOICE_SELECTED, wxCommandEventHandler( TwoCanSettingsBase::OnChoiceInterfaces ), NULL, this );
 	chkListPGN->Connect( wxEVT_COMMAND_CHECKLISTBOX_TOGGLED, wxCommandEventHandler( TwoCanSettingsBase::OnCheckPGN ), NULL, this );
 	chkListPGN->Connect( wxEVT_RIGHT_DOWN, wxMouseEventHandler( TwoCanSettingsBase::OnRightClick ), NULL, this );
+	dataGridNetwork->Connect( wxEVT_GRID_CELL_LEFT_DCLICK, wxGridEventHandler( TwoCanSettingsBase::OnDoubleClick ), NULL, this );
 	chkDeviceMode->Connect( wxEVT_COMMAND_CHECKBOX_CLICKED, wxCommandEventHandler( TwoCanSettingsBase::OnCheckMode ), NULL, this );
 	chkHeartbeat->Connect( wxEVT_COMMAND_CHECKBOX_CLICKED, wxCommandEventHandler( TwoCanSettingsBase::OnCheckHeartbeat ), NULL, this );
 	chkGateway->Connect( wxEVT_COMMAND_CHECKBOX_CLICKED, wxCommandEventHandler( TwoCanSettingsBase::OnCheckGateway ), NULL, this );
@@ -318,6 +325,7 @@ TwoCanSettingsBase::~TwoCanSettingsBase()
 	cmbInterfaces->Disconnect( wxEVT_COMMAND_CHOICE_SELECTED, wxCommandEventHandler( TwoCanSettingsBase::OnChoiceInterfaces ), NULL, this );
 	chkListPGN->Disconnect( wxEVT_COMMAND_CHECKLISTBOX_TOGGLED, wxCommandEventHandler( TwoCanSettingsBase::OnCheckPGN ), NULL, this );
 	chkListPGN->Disconnect( wxEVT_RIGHT_DOWN, wxMouseEventHandler( TwoCanSettingsBase::OnRightClick ), NULL, this );
+	dataGridNetwork->Disconnect( wxEVT_GRID_CELL_LEFT_DCLICK, wxGridEventHandler( TwoCanSettingsBase::OnDoubleClick ), NULL, this );
 	chkDeviceMode->Disconnect( wxEVT_COMMAND_CHECKBOX_CLICKED, wxCommandEventHandler( TwoCanSettingsBase::OnCheckMode ), NULL, this );
 	chkHeartbeat->Disconnect( wxEVT_COMMAND_CHECKBOX_CLICKED, wxCommandEventHandler( TwoCanSettingsBase::OnCheckHeartbeat ), NULL, this );
 	chkGateway->Disconnect( wxEVT_COMMAND_CHECKBOX_CLICKED, wxCommandEventHandler( TwoCanSettingsBase::OnCheckGateway ), NULL, this );

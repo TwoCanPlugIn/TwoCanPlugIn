@@ -32,7 +32,8 @@
 // 1.8 - 10/05/2020 AIS data validation fixes, Mac OSX support
 // 1.9 - 20/08/2020 Rusoku adapter support on Mac OSX, OCPN 5.2 Plugin Manager support
 // 2.0 - 04/07/2021 Bi-directional gateway, PCAP log files
-// 2.1 - 20/05/2022 Add configuration items for Media Player, Waypoint Creation and Autopilot (not yet implemented)
+// 2.1 - 20/05/2022 Add configuration items for Media Player, Waypoint Creation and Autopilot
+// 2.2 - 11/12/2023 Cleanup Autopilot UI
 // Outstanding Features: 
 // 1. Prevent selection of driver that is not physically present
 // 2. Prevent user selecting both LogFile reader and Log Raw frames !
@@ -95,7 +96,7 @@ void TwoCanSettings::OnInit(wxInitDialogEvent& event) {
 	pgn->Add(_T("127505 ") + _("Fluid Levels") + _T(" (XDR) "));
 	pgn->Add(_T("127245 ") + _("Rudder Angle") + _T(" (RSA)"));
 	pgn->Add(_T("127508 ") + _("Battery Status") + _T(" (XDR)"));
-	pgn->Add(_T("129284 ") + _("Navigation Data") + _T(" (BWC/BWR/BOD/WCV)"));
+	pgn->Add(_T("129284 ") + _("Navigation Data") + _T(" (RMB)"));
 	pgn->Add(_T("128275 ") + _("Vessel Trip Details") +_T(" (VLW)"));
 	pgn->Add(_T("130323 ") + _("Meteorological Details") +_T(" (MDA)"));
 	pgn->Add(_T("127233 ") + _("Man Overboard") + _T(" (MOB)"));
@@ -186,6 +187,9 @@ void TwoCanSettings::OnInit(wxInitDialogEvent& event) {
 	labelDevice->SetLabel(wxString::Format("Device Class: %d", CONST_DEVICE_CLASS));
 	labelFunction->SetLabel(wxString::Format("Device Function: %d", CONST_DEVICE_FUNCTION));
 
+	// Autopilot selection
+	rdoBoxAutopilot->SetSelection(static_cast<int>(autopilotModel));
+
 	// Logging Options
 	// Add Logging Options to the hashmap
 	logging["None"] = FLAGS_LOG_NONE;
@@ -194,6 +198,7 @@ void TwoCanSettings::OnInit(wxInitDialogEvent& event) {
 	logging["Candump"] = FLAGS_LOG_CANDUMP;
 	logging["YachtDevices"] = FLAGS_LOG_YACHTDEVICES;
 	logging["CSV"] = FLAGS_LOG_CSV;
+	logging["Actisense"] = FLAGS_LOG_ACTISENSE;
 
 	for (LoggingOptions::iterator it = this->logging.begin(); it != this->logging.end(); it++){
 		cmbLogging->Append(it->first);
@@ -202,10 +207,7 @@ void TwoCanSettings::OnInit(wxInitDialogEvent& event) {
 		}
 	}
 
-	// Autopilot Settings
-	rdoBoxAutopilot->SetSelection(autopilotModel);
-
-	// BUG BUG I really don't understand wxWidgets sizers, but this seems to do what I want
+		// BUG BUG I really don't understand wxWidgets sizers, but this seems to do what I want
 	wxSize newSize = this->GetSize();
 	dataGridNetwork->SetMinSize(wxSize(512, 20 * dataGridNetwork->GetDefaultRowSize()));
 	dataGridNetwork->SetMaxSize(wxSize(-1, 20 * dataGridNetwork->GetDefaultRowSize()));
@@ -251,6 +253,17 @@ void TwoCanSettings::OnCopy(wxCommandEvent &event) {
 	}
 }
 
+// Display a device's NMEA 2000 Product Information
+void TwoCanSettings::OnDoubleClick(wxGridEvent& event) {
+	unsigned int index = event.GetRow();
+	wxMessageBox(wxString::Format("Model: %s\nVersion: %s\nProduct: %d\nSerial No. %s",
+		networkMap[index].productInformation.modelId,
+		networkMap[index].productInformation.modelVersion,
+		networkMap[index].productInformation.productCode,
+		networkMap[index].productInformation.serialNumber),
+		wxString::Format("Network Address: %d", index));
+}
+
 void TwoCanSettings::OnExportWaypoint(wxCommandEvent &event) {
 	wxMessageBox("Export Waypoint Settings Dialog");
 }
@@ -263,11 +276,8 @@ void TwoCanSettings::OnCheckMode(wxCommandEvent &event) {
 	chkGateway->SetValue(enableGateway);
 	chkWaypoint->Enable(chkDeviceMode->IsChecked());
 	chkWaypoint->SetValue(enableWaypoint);
-	// BUG BUG Not yet implemented
-	// chkMedia->Enable(chkDeviceMode->IsChecked());
-	// chkMedia->SetValue(enableMusic);
-	// chkAutopilot->Enable(chkDeviceMode->IsChecked());
-	// chkAutopilot->SetValue(enableAutopilot);
+	chkMedia->Enable(chkDeviceMode->IsChecked());
+	chkMedia->SetValue(enableMusic);
 	this->settingsDirty = TRUE;
 }
 
@@ -384,7 +394,7 @@ void TwoCanSettings::SaveSettings(void) {
 		enableWaypoint = TRUE;
 	}
 
-	autopilotModel = rdoBoxAutopilot->GetSelection();
+	autopilotModel = static_cast<AUTOPILOT_MODEL>(rdoBoxAutopilot->GetSelection());
 
 	if (cmbInterfaces->GetSelection() != wxNOT_FOUND) {
 		canAdapter = adapters[cmbInterfaces->GetStringSelection()];

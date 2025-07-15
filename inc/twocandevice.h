@@ -33,6 +33,9 @@
 // Fusion Media Player
 #include "twocanmedia.h"
 
+// Autopilot Control
+#include "twocanautopilot.h"
+
 // Error constants and macros
 #include "twocanerror.h"
 
@@ -138,11 +141,11 @@ extern bool enableGateway;
 // If we act as a SignalK server
 extern bool enableSignalK;
 
-// If we act as a Media Server
+// If we  can control a Fusion Media Server
 extern bool enableMusic;
 
 // If we are in Active Mode, whether we can control an Autpilot.
-extern bool enableAutopilot; 
+extern AUTOPILOT_MODEL autopilotModel; 
 
 // Whether to Log raw NMEA 2000 messages
 extern int logLevel;
@@ -159,6 +162,11 @@ extern int networkAddress;
 // TwoCanMedia is used to decode/encode Fusion Media Player NMEA 2000 messages
 // Works in conjunction with the media player plugin
 extern TwoCanMedia *twoCanMedia;
+
+// TwoCanAutopilot is used to decode/encode NMEA 2000 autopilot messages
+// Works in conjunction with the Autopilot plugin. Defined as a global because methods are invoked
+// from both TwoCanPlugin and TwoCanDevice
+extern TwoCanAutopilot* twoCanAutopilot;
 
 #if defined (__WXMSW__) 
 // NMEA 2000 imported driver function prototypes
@@ -337,8 +345,32 @@ private:
 	// Decode PGN 65280 Manufacturer Proprietary Message
 	bool DecodePGN65280(const byte *payload);
 
+	// Decode PGN 65305 Manufacturer Proprietary Message
+	bool DecodePGN65305(const byte *payload, const int address);
+
 	// Decode PGN 65309 Manufacturer Proprietary Message
 	bool DecodePGN65309(const byte *payload);
+
+	// Decode PGN 65312 Manufacturer Proprietary Message
+	bool DecodePGN65312(const byte* payload);
+
+	// Decode PGN 65345 Manufacturer Proprietary Message
+	bool DecodePGN65345(const byte* payload);
+
+	// Decode PGN 65359 Manufacturer Proprietary Message
+	bool DecodePGN65359(const byte* payload);
+
+	// Decode PGN 65360 Manufacturer Proprietary Message
+	bool DecodePGN65360(const byte* payload);
+
+	// Decode PGN 65379 Manufacturer Proprietary Message
+	bool DecodePGN65379(const byte* payload);
+
+	// Decode PGN 65380 Manufacturer Proprietary Message
+	bool DecodePGN65380(const byte* payload);
+
+	// Decode PGN 126208 NMEA Group Function
+	bool DecodePGN126208(const byte *payload);
 
 	// Decode PGN 126720 Manufacturer Proprietary Message
 	bool DecodePGN126720(const byte *payload);
@@ -507,6 +539,9 @@ private:
 
 	// Decode Manufacturer Proprietary Fast Message
 	bool DecodePGN130824(const byte *payload);
+
+	// Decode Manufacturer Proprietary Fast Message
+	bool DecodePGN130850(const byte* payload, std::vector<wxString> *nmeaSentences);
 	
 	// Transmit an ISO Request
 	int SendISORequest(const byte destination, const unsigned int pgn);
