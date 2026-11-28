@@ -15,7 +15,7 @@
 // You should have received a copy of the GNU General Public License
 // along with TwoCan. If not, see <https://www.gnu.org/licenses/>.
 //
-// NMEA2000Â® is a registered Trademark of the National Marine Electronics Association
+// NMEA2000® is a registered Trademark of the National Marine Electronics Association
 
 #ifndef TWOCAN_DEVICE_H
 #define TWOCAN_DEVICE_H
@@ -58,7 +58,6 @@
 	#include "twocanlogreader.h"
 	#include "twocanpcap.h"
 	#include "twocansocket.h"
-	#imclude "twocansocketcand.h"
 #endif
 
 // STL

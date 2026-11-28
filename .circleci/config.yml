@@ -18,13 +18,6 @@ std-filters: &std-filters
 workflows:
     build_all:
         jobs:
-## --------------------
-## OpenCPN 5.8 Plugins
-## ----------------------
-          - build-android-arm64:
-              <<: *std-filters
-          - build-android-armhf:
-                <<: *std-filters
           - build-flatpak-aarch64-2208:
               <<: *std-filters
           - build-flatpak-x86-2208:
@@ -49,17 +42,9 @@ workflows:
               <<: *std-filters
           - build-debian-x86_64-12-bookworm:
               <<: *std-filters
-## KEEP needed for Jammy with wx32
           - build-ubuntu-x86_64-2204-jammy:
               <<: *std-filters
           - build-macos-universal:
-              <<: *std-filters
-
-## -------------------------------------------
-## OpenCPN 5.6.2 Plugins  Frozen - 28/05/2023
-## ------------------------------------------
-## Circleci will not build for macos 11 so removed - 18/10/2023
-          - build-msvc-2022:
               <<: *std-filters
 
 orbs:
@@ -427,29 +412,3 @@ jobs:
         - run: chmod a+x ci/*.sh
         - run: ci/circleci-build-debian.sh
         - deploy-code
-## ---------------------
-## OpenCPN 5.6.2 Plugins
-## ---------------------
-
-## Appveyor doesn't build for Windows now.
-## If below is used, WinXT will not work.
-    build-msvc-2022:
-        executor:
-            name: win/server-2022
-            shell: bash.exe
-        environment:
-        - OCPN_TARGET: MSVC
-        - MSVC_VERSION: 2022
-        - WX_VER: 31
-        - WX_VER_PATCH: 2
-        - DEPLOY_USE_ORB: false
-        steps:
-        - checkout
-        - run:
-            privileged: False
-            shell: cmd.exe
-            command: ci\circleci-build-msvc.bat
-        - deploy-code:
-            deploy_use_orb: false
-
-
