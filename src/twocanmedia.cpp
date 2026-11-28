@@ -15,8 +15,8 @@
 // You should have received a copy of the GNU General Public License
 // along with TwoCan. If not, see <https://www.gnu.org/licenses/>.
 //
-// NMEA2000Â® is a registered Trademark of the National Marine Electronics Association
-// FusionÂ® is a registered Trademark of Fusion Entertainment
+// NMEA2000® is a registered Trademark of the National Marine Electronics Association
+// Fusion® is a registered Trademark of Fusion Entertainment
 
 //
 // Project: TwoCan Plugin
@@ -584,7 +584,7 @@ bool TwoCanMedia::DecodeMediaResponse(const byte *payload, wxString *jsonRespons
 }
 
 // Encode Media Player commands
-bool TwoCanMedia::EncodeMediaCommand(wxString text, std::vector<CanMessage> *canMessages) {
+bool TwoCanMedia::EncodeMediaRequest(wxString text, std::vector<CanMessage> *canMessages) {
 	CanMessage message;
 	
 	// Even though these commands are all less than 8 bytes (except tone controls)

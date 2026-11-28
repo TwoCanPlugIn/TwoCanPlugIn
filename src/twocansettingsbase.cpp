@@ -28,7 +28,7 @@ TwoCanSettingsBase::TwoCanSettingsBase( wxWindow* parent, wxWindowID id, const w
 	sizerInterfaces = new wxStaticBoxSizer( new wxStaticBox( panelSettings, wxID_ANY, wxT("NMEA 2000 Interfaces") ), wxHORIZONTAL );
 
 	wxArrayString cmbInterfacesChoices;
-	cmbInterfaces = new wxChoice( sizerInterfaces->GetStaticBox(), wxID_ANY, wxDefaultPosition, wxDefaultSize, cmbInterfacesChoices, 0 );
+	cmbInterfaces = new wxChoice( sizerInterfaces->GetStaticBox(), wxID_ANY, wxDefaultPosition, wxDefaultSize, cmbInterfacesChoices, wxCB_SORT );
 	cmbInterfaces->SetSelection( 0 );
 	sizerInterfaces->Add( cmbInterfaces, 0, wxALL, 5 );
 
@@ -193,7 +193,13 @@ TwoCanSettingsBase::TwoCanSettingsBase( wxWindow* parent, wxWindowID id, const w
 	int rdoBoxAutopilotNChoices = sizeof( rdoBoxAutopilotChoices ) / sizeof( wxString );
 	rdoBoxAutopilot = new wxRadioBox( panelAutopilot, wxID_ANY, wxT("Autopilot Model"), wxDefaultPosition, wxDefaultSize, rdoBoxAutopilotNChoices, rdoBoxAutopilotChoices, 1, wxRA_SPECIFY_COLS );
 	rdoBoxAutopilot->SetSelection( 0 );
-	sizerAutopilot->Add( rdoBoxAutopilot, 0, wxALL, 5 );
+	sizerAutopilot->Add( rdoBoxAutopilot, 0, wxALL|wxEXPAND, 5 );
+
+	chkSendNavData = new wxCheckBox( panelAutopilot, wxID_ANY, wxT("Send Navigation Data (PGN's 129283 and 129284)"), wxDefaultPosition, wxDefaultSize, 0 );
+	sizerAutopilot->Add( chkSendNavData, 0, wxALL, 5 );
+
+	chkSendRouteData = new wxCheckBox( panelAutopilot, wxID_ANY, wxT("Send Route Information (PGN 129285)"), wxDefaultPosition, wxDefaultSize, 0 );
+	sizerAutopilot->Add( chkSendRouteData, 0, wxALL, 5 );
 
 
 	sizerPanelAutopilot->Add( sizerAutopilot, 1, wxEXPAND, 5 );
@@ -203,6 +209,39 @@ TwoCanSettingsBase::TwoCanSettingsBase( wxWindow* parent, wxWindowID id, const w
 	panelAutopilot->Layout();
 	sizerPanelAutopilot->Fit( panelAutopilot );
 	notebookTabs->AddPage( panelAutopilot, wxT("Autopilot"), false );
+	panelWaypoints = new wxPanel( notebookTabs, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL );
+	wxBoxSizer* sizerPanelWaypoints;
+	sizerPanelWaypoints = new wxBoxSizer( wxVERTICAL );
+
+	wxBoxSizer* sizerListWaypoints;
+	sizerListWaypoints = new wxBoxSizer( wxVERTICAL );
+
+	listWaypoints = new wxListCtrl( panelWaypoints, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxLC_REPORT|wxLC_SORT_ASCENDING|wxLC_SORT_DESCENDING );
+	sizerListWaypoints->Add( listWaypoints, 2, wxALL|wxEXPAND, 5 );
+
+
+	sizerPanelWaypoints->Add( sizerListWaypoints, 2, wxEXPAND, 5 );
+
+	wxBoxSizer* sizerWaypointButtons;
+	sizerWaypointButtons = new wxBoxSizer( wxHORIZONTAL );
+
+	rdoExport = new wxRadioButton( panelWaypoints, wxID_ANY, wxT("Export"), wxDefaultPosition, wxDefaultSize, wxRB_GROUP );
+	sizerWaypointButtons->Add( rdoExport, 0, wxALL, 5 );
+
+	rdoImport = new wxRadioButton( panelWaypoints, wxID_ANY, wxT("Import"), wxDefaultPosition, wxDefaultSize, wxRB_GROUP );
+	sizerWaypointButtons->Add( rdoImport, 0, wxALL, 5 );
+
+	buttonExport = new wxButton( panelWaypoints, wxID_ANY, wxT("Export"), wxDefaultPosition, wxDefaultSize, 0 );
+	sizerWaypointButtons->Add( buttonExport, 0, wxALL, 5 );
+
+
+	sizerPanelWaypoints->Add( sizerWaypointButtons, 0, wxEXPAND, 5 );
+
+
+	panelWaypoints->SetSizer( sizerPanelWaypoints );
+	panelWaypoints->Layout();
+	sizerPanelWaypoints->Fit( panelWaypoints );
+	notebookTabs->AddPage( panelWaypoints, wxT("Waypoints"), false );
 	panelDebug = new wxPanel( notebookTabs, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL );
 	wxBoxSizer* sizerPanelDebug;
 	sizerPanelDebug = new wxBoxSizer( wxVERTICAL );
@@ -300,6 +339,7 @@ TwoCanSettingsBase::TwoCanSettingsBase( wxWindow* parent, wxWindowID id, const w
 
 	// Connect Events
 	this->Connect( wxEVT_INIT_DIALOG, wxInitDialogEventHandler( TwoCanSettingsBase::OnInit ) );
+	notebookTabs->Connect( wxEVT_COMMAND_NOTEBOOK_PAGE_CHANGED, wxNotebookEventHandler( TwoCanSettingsBase::OnPageChanged ), NULL, this );
 	cmbInterfaces->Connect( wxEVT_COMMAND_CHOICE_SELECTED, wxCommandEventHandler( TwoCanSettingsBase::OnChoiceInterfaces ), NULL, this );
 	chkListPGN->Connect( wxEVT_COMMAND_CHECKLISTBOX_TOGGLED, wxCommandEventHandler( TwoCanSettingsBase::OnCheckPGN ), NULL, this );
 	chkListPGN->Connect( wxEVT_RIGHT_DOWN, wxMouseEventHandler( TwoCanSettingsBase::OnRightClick ), NULL, this );
@@ -311,6 +351,14 @@ TwoCanSettingsBase::TwoCanSettingsBase( wxWindow* parent, wxWindowID id, const w
 	chkMedia->Connect( wxEVT_COMMAND_CHECKBOX_CLICKED, wxCommandEventHandler( TwoCanSettingsBase::OnCheckMedia ), NULL, this );
 	cmbLogging->Connect( wxEVT_COMMAND_CHOICE_SELECTED, wxCommandEventHandler( TwoCanSettingsBase::OnChoiceLogging ), NULL, this );
 	rdoBoxAutopilot->Connect( wxEVT_COMMAND_RADIOBOX_SELECTED, wxCommandEventHandler( TwoCanSettingsBase::OnAutopilotModelChanged ), NULL, this );
+	chkSendNavData->Connect( wxEVT_COMMAND_CHECKBOX_CLICKED, wxCommandEventHandler( TwoCanSettingsBase::OnCheckNavData ), NULL, this );
+	chkSendRouteData->Connect( wxEVT_COMMAND_CHECKBOX_CLICKED, wxCommandEventHandler( TwoCanSettingsBase::OnCheckRouteData ), NULL, this );
+	listWaypoints->Connect( wxEVT_COMMAND_LIST_COL_CLICK, wxListEventHandler( TwoCanSettingsBase::OnColumnClick ), NULL, this );
+	listWaypoints->Connect( wxEVT_LIST_ITEM_CHECKED, wxListEventHandler( TwoCanSettingsBase::OnWaypointSelected ), NULL, this );
+	listWaypoints->Connect( wxEVT_LIST_ITEM_UNCHECKED, wxListEventHandler( TwoCanSettingsBase::OnWaypointDeselected ), NULL, this );
+	rdoExport->Connect( wxEVT_COMMAND_RADIOBUTTON_SELECTED, wxCommandEventHandler( TwoCanSettingsBase::OnExportChoice ), NULL, this );
+	rdoImport->Connect( wxEVT_COMMAND_RADIOBUTTON_SELECTED, wxCommandEventHandler( TwoCanSettingsBase::OnImportChoice ), NULL, this );
+	buttonExport->Connect( wxEVT_COMMAND_BUTTON_CLICKED, wxCommandEventHandler( TwoCanSettingsBase::OnExport ), NULL, this );
 	btnPause->Connect( wxEVT_COMMAND_BUTTON_CLICKED, wxCommandEventHandler( TwoCanSettingsBase::OnPause ), NULL, this );
 	btnCopy->Connect( wxEVT_COMMAND_BUTTON_CLICKED, wxCommandEventHandler( TwoCanSettingsBase::OnCopy ), NULL, this );
 	btnOK->Connect( wxEVT_COMMAND_BUTTON_CLICKED, wxCommandEventHandler( TwoCanSettingsBase::OnOK ), NULL, this );
@@ -322,6 +370,7 @@ TwoCanSettingsBase::~TwoCanSettingsBase()
 {
 	// Disconnect Events
 	this->Disconnect( wxEVT_INIT_DIALOG, wxInitDialogEventHandler( TwoCanSettingsBase::OnInit ) );
+	notebookTabs->Disconnect( wxEVT_COMMAND_NOTEBOOK_PAGE_CHANGED, wxNotebookEventHandler( TwoCanSettingsBase::OnPageChanged ), NULL, this );
 	cmbInterfaces->Disconnect( wxEVT_COMMAND_CHOICE_SELECTED, wxCommandEventHandler( TwoCanSettingsBase::OnChoiceInterfaces ), NULL, this );
 	chkListPGN->Disconnect( wxEVT_COMMAND_CHECKLISTBOX_TOGGLED, wxCommandEventHandler( TwoCanSettingsBase::OnCheckPGN ), NULL, this );
 	chkListPGN->Disconnect( wxEVT_RIGHT_DOWN, wxMouseEventHandler( TwoCanSettingsBase::OnRightClick ), NULL, this );
@@ -333,6 +382,14 @@ TwoCanSettingsBase::~TwoCanSettingsBase()
 	chkMedia->Disconnect( wxEVT_COMMAND_CHECKBOX_CLICKED, wxCommandEventHandler( TwoCanSettingsBase::OnCheckMedia ), NULL, this );
 	cmbLogging->Disconnect( wxEVT_COMMAND_CHOICE_SELECTED, wxCommandEventHandler( TwoCanSettingsBase::OnChoiceLogging ), NULL, this );
 	rdoBoxAutopilot->Disconnect( wxEVT_COMMAND_RADIOBOX_SELECTED, wxCommandEventHandler( TwoCanSettingsBase::OnAutopilotModelChanged ), NULL, this );
+	chkSendNavData->Disconnect( wxEVT_COMMAND_CHECKBOX_CLICKED, wxCommandEventHandler( TwoCanSettingsBase::OnCheckNavData ), NULL, this );
+	chkSendRouteData->Disconnect( wxEVT_COMMAND_CHECKBOX_CLICKED, wxCommandEventHandler( TwoCanSettingsBase::OnCheckRouteData ), NULL, this );
+	listWaypoints->Disconnect( wxEVT_COMMAND_LIST_COL_CLICK, wxListEventHandler( TwoCanSettingsBase::OnColumnClick ), NULL, this );
+	listWaypoints->Disconnect( wxEVT_LIST_ITEM_CHECKED, wxListEventHandler( TwoCanSettingsBase::OnWaypointSelected ), NULL, this );
+	listWaypoints->Disconnect( wxEVT_LIST_ITEM_UNCHECKED, wxListEventHandler( TwoCanSettingsBase::OnWaypointDeselected ), NULL, this );
+	rdoExport->Disconnect( wxEVT_COMMAND_RADIOBUTTON_SELECTED, wxCommandEventHandler( TwoCanSettingsBase::OnExportChoice ), NULL, this );
+	rdoImport->Disconnect( wxEVT_COMMAND_RADIOBUTTON_SELECTED, wxCommandEventHandler( TwoCanSettingsBase::OnImportChoice ), NULL, this );
+	buttonExport->Disconnect( wxEVT_COMMAND_BUTTON_CLICKED, wxCommandEventHandler( TwoCanSettingsBase::OnExport ), NULL, this );
 	btnPause->Disconnect( wxEVT_COMMAND_BUTTON_CLICKED, wxCommandEventHandler( TwoCanSettingsBase::OnPause ), NULL, this );
 	btnCopy->Disconnect( wxEVT_COMMAND_BUTTON_CLICKED, wxCommandEventHandler( TwoCanSettingsBase::OnCopy ), NULL, this );
 	btnOK->Disconnect( wxEVT_COMMAND_BUTTON_CLICKED, wxCommandEventHandler( TwoCanSettingsBase::OnOK ), NULL, this );

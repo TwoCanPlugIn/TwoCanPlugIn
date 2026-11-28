@@ -48,7 +48,7 @@ extern "C" DECL_EXP void destroy_pi(opencpn_plugin* p) {
 
 // TwoCan plugin constructor. Note it inherits from wxEvtHandler so that we can receive events
 // from the NMEA 2000 device when a NMEA 2000 frame is received
-TwoCan::TwoCan(void *ppimgr) : opencpn_plugin_116(ppimgr), wxEvtHandler() {
+TwoCan::TwoCan(void *ppimgr) : opencpn_plugin_120(ppimgr), wxEvtHandler() {
 	// Wire up the event handler
 	Connect(wxEVT_SENTENCE_RECEIVED_EVENT, wxCommandEventHandler(TwoCan::OnSentenceReceived));
 
@@ -276,7 +276,7 @@ void TwoCan::SetPluginMessage(wxString& message_id, wxString& message_body) {
 			std::vector<CanMessage> messages;
 			unsigned int id;
 			int returnCode;
-			if (twoCanMedia->EncodeMediaCommand(message_body, &messages)) {
+			if (twoCanMedia->EncodeMediaRequest(message_body, &messages)) {
 				for (auto it : messages) {
 					TwoCanUtils::EncodeCanHeader(&id, &it.header);
 					returnCode = twoCanDevice->TransmitFrame(id, it.payload.data());
@@ -289,8 +289,9 @@ void TwoCan::SetPluginMessage(wxString& message_id, wxString& message_body) {
 		}
 	}
 
-	// Handle request to export waypoints via NMEA 2000 - initiated by Two Tools plugin
-	// Not used as the Toys plugin uses the TWOCAN_TRAMSIT_MESSAGE mechanism
+	// Handle request to export waypoints via NMEA 2000. 
+	// Initially thought of for 'Navico Toys' plugin, but not used.
+	// Although any other plugin could use this
 	else if (message_id == _T("TWOCAN_EXPORT_WAYPOINTS")) {
 		if ((deviceMode == TRUE) && (enableWaypoint == TRUE) && (twoCanDevice != nullptr) && (twoCanEncoder != nullptr)) {
 			wxJSONValue root;
@@ -344,7 +345,7 @@ void TwoCan::SetPluginMessage(wxString& message_id, wxString& message_body) {
 		}
 	}
 
-	// Allow a plugin to send NMEA 2000 frames onto the network
+	// Allow any plugin to send NMEA 2000 frames onto the network
 	else if (message_id == _T("TWOCAN_TRANSMIT_FRAME")) {
 		if ((deviceMode == TRUE) && (twoCanDevice != nullptr)) {
 			wxJSONValue root;
@@ -391,6 +392,9 @@ void TwoCan::SetPluginMessage(wxString& message_id, wxString& message_body) {
 
 	// Handle Autopilot Plugin dialog commands
 	else if (message_id == _T("TWOCAN_AUTOPILOT_REQUEST")) {
+		
+	//	wxLogMessage("plugin: %s", message_body);
+
 		if ((deviceMode == TRUE) && (autopilotModel != AUTOPILOT_MODEL::NONE) && (twoCanDevice != nullptr) && (twoCanAutopilot != nullptr)) {
 			std::vector<CanMessage> messages;
 			unsigned int id;
@@ -409,12 +413,122 @@ void TwoCan::SetPluginMessage(wxString& message_id, wxString& message_body) {
 	}
 }
 
+
+void TwoCan::SetPositionFixEx(PlugIn_Position_Fix_Ex& positionFix) {
+	// Save the speed for other calculations
+	boatSpeed = positionFix.Sog;
+
+}
+
+/*
+* 
+* 
+// And if it is an active route, display the route & waypoints
+		wxString currentRoute = GetActiveRouteGUID();
+
+		if (!currentRoute.IsEmpty()) {
+			std::unique_ptr<PlugIn_Route> activeRoute;
+			activeRoute = GetRoute_Plugin(currentRoute);
+			wxMessageBox(wxString::Format("Route Name: %s\n", activeRoute->m_NameString), "Route Details", wxOK);
+
+			Plugin_WaypointList* list = activeRoute->pWaypointList;
+
+			for (Plugin_WaypointList::iterator it = list->begin(); it != list->end(); ++it) {
+				auto wp = *it;
+				wxMessageBox(wxString::Format("GUID: %s\nName: %s\nLat: %0.2f\nLon: %0.2f\nDate: %s", wp->m_GUID, wp->m_MarkName,
+					wp->m_lat, wp->m_lon, wp->m_CreateTime.FormatISOCombined()),"Waypoint Details", wxOK);
+
+			}
+		}
+
+		wxString currentWaypoint = GetActiveWaypointGUID();
+		if (!currentWaypoint.IsEmpty()) {
+
+			wxMessageBox(wxString::Format("Current Waypoint (GUID)%s", currentWaypoint), "Active Waypoint", wxOK);
+
+		}
+
+* 
+*/
+
+// Generate PGN 129283 (XTE), 129285 (Navigation Data) and 129285 (Route and Waypoint Data)
+// Fortunately this is sent every second by OpenCPN so don't have to rely on a timer
+void TwoCan::SetActiveLegInfo(Plugin_Active_Leg_Info& activeLeg) {
+	
+	if ((isRunning) && (twoCanEncoder != nullptr) && (twoCanDevice != nullptr) && (deviceMode == TRUE) && (enableGateway == TRUE)) {
+
+		wxString activeRoute = GetActiveRouteGUID();
+
+		if (!activeRoute.IsEmpty()) {
+	
+			if (enableNavigation) {
+
+				CanMessage nmeaMessage;
+
+				// Generate PGN 129283 (Cross Track Error)
+				if (twoCanEncoder->EncodePGN129283(activeLeg.Xte, &nmeaMessage)) {
+					unsigned int id;
+					int returnCode;
+					TwoCanUtils::EncodeCanHeader(&id, &nmeaMessage.header);
+					returnCode = twoCanDevice->TransmitFrame(id, nmeaMessage.payload.data());
+					if (returnCode != TWOCAN_RESULT_SUCCESS) {
+						wxLogMessage(_T("TwoCan Plugin, Error sending converted NMEA 183 sentence: %d"), returnCode);
+					}
+					wxThread::Sleep(CONST_TEN_MILLIS);
+				}
+				
+				// Generate PGN 129284 (Navigation Information)
+				wxString currentWaypoint = GetActiveWaypointGUID();
+
+				if (!currentWaypoint.IsEmpty()) {
+
+					PlugIn_Waypoint_Ex waypointDetails;
+					GetSingleWaypointEx(currentWaypoint, &waypointDetails);
+
+					if (twoCanEncoder->EncodePGN129284(activeLeg.Btw, activeLeg.Dtw, boatSpeed, 
+						waypointDetails.m_lat, waypointDetails.m_lon, &nmeaMessage)) {
+
+						unsigned int id;
+						int returnCode;
+						TwoCanUtils::EncodeCanHeader(&id, &nmeaMessage.header);
+						returnCode = twoCanDevice->TransmitFrame(id, nmeaMessage.payload.data());
+						if (returnCode != TWOCAN_RESULT_SUCCESS) {
+							wxLogMessage(_T("TwoCan Plugin, Error sending converted NMEA 183 sentence: %d"), returnCode);
+						}
+						wxThread::Sleep(CONST_TEN_MILLIS);
+
+					}
+				}
+			}
+
+			// Generate PGN 129285
+			if (enableRoute) {
+
+				CanMessage nmeaMessage;
+
+				if (twoCanEncoder->EncodePGN129285(activeRoute, &nmeaMessage)) {
+
+					unsigned int id;
+					int returnCode;
+					TwoCanUtils::EncodeCanHeader(&id, &nmeaMessage.header);
+					returnCode = twoCanDevice->TransmitFrame(id, nmeaMessage.payload.data());
+					if (returnCode != TWOCAN_RESULT_SUCCESS) {
+						wxLogMessage(_T("TwoCan Plugin, Error sending converted NMEA 183 sentence: %d"), returnCode);
+					}
+					wxThread::Sleep(CONST_TEN_MILLIS);
+				}
+			}
+		}
+	}
+}
+
 // Event Handlers
 // Frame received event handler. Events queued from TwoCanDevice.
 // NMEA 0183 sentences are passed via the SetString()/GetString() functions
 void TwoCan::OnSentenceReceived(wxCommandEvent &event) {
 	switch (event.GetId()) {
 		case SENTENCE_RECEIVED_EVENT:
+
 			if (isRunning) {
 				PushNMEABuffer(event.GetString());
 				// If the preference dialog is open and the debug tab is toggled, display the NMEA 183 sentences
@@ -442,6 +556,47 @@ void TwoCan::OnSentenceReceived(wxCommandEvent &event) {
 			}
 			break;
 
+		case WAYPOINT_EXPORT_EVENT: {
+			// Invoked via the Preferences Dialog
+			CanHeader header;
+			header.source = networkAddress;
+			header.destination = CONST_GLOBAL_ADDRESS;
+			header.priority = CONST_PRIORITY_MEDIUM;
+			header.pgn = 130074;
+
+			std::vector<byte> payload;
+
+			Waypoint* waypoint = static_cast<Waypoint*>(event.GetClientData());
+
+			if (twoCanEncoder->EncodePGN130074(waypoint->waypointName, waypoint->waypointLatitude,
+				waypoint->waypointLongitude, &payload)) {
+				int returnCode = twoCanDevice->FragmentFastMessage(&header, payload.size(), payload.data());
+				if (returnCode != TWOCAN_RESULT_SUCCESS) {
+					wxLogMessage("TwoCan Plugin, Error sending waypoint: %d", returnCode);
+				}
+			}
+
+			delete waypoint;
+
+		}
+			break;
+
+		case WAYPOINT_IMPORT_EVENT: // Request Waypoints from a Raymarine Axiom MFD
+			twoCanDevice->RequestWaypoints();
+			break;
+
+		case WAYPOINT_RECEIVE_EVENT: // Populate the Waypoint Import List Control - Not implemented yet
+			if (settingsDialog != nullptr) {
+				Waypoint* waypoint = static_cast<Waypoint*>(event.GetClientData());
+				long index = settingsDialog->listWaypoints->GetItemCount() + 1;
+				index = settingsDialog->listWaypoints->InsertItem(index,waypoint->waypointName);
+				// Raymarine Waypoints have no comment
+				settingsDialog->listWaypoints->SetItem(index, 2, toSDMM_PlugIn(1,waypoint->waypointLatitude, true));
+				settingsDialog->listWaypoints->SetItem(index, 3, toSDMM_PlugIn(2, waypoint->waypointLongitude, true));
+				settingsDialog->listWaypoints->SetItemData(index, index);
+				delete waypoint;
+			}
+
 		default:
 			event.Skip();
 			break;
@@ -451,7 +606,7 @@ void TwoCan::OnSentenceReceived(wxCommandEvent &event) {
 // Display TwoCan preferences dialog
 void TwoCan::ShowPreferencesDialog(wxWindow* parent) {
 	
-	settingsDialog = new TwoCanSettings(parent);
+	settingsDialog = new TwoCanSettings(this, parent);
 
 	if (settingsDialog->ShowModal() == wxID_OK) {
 
@@ -480,11 +635,11 @@ void TwoCan::ShowPreferencesDialog(wxWindow* parent) {
 				StartDevice();
 			}
 			else {
-				wxLogError(_T("TwoCan Plugin, No driver selected. Device not started"));
+				wxLogError(_T("TwoCan Plugin, No driver selected. Device not restarted"));
 			}
 		}
 		else {
-			wxLogError(_T("TwoCan Plugin, Load Configuration Error. Device not started"));
+			wxLogError(_T("TwoCan Plugin, Load Configuration Error. Device not restarted"));
 		}
 	}
 	
@@ -505,6 +660,8 @@ bool TwoCan::LoadConfiguration(void) {
 		configSettings->Read(_T("Gateway"), &enableGateway, FALSE);
 		configSettings->Read(_T("Waypoint"), &enableWaypoint, FALSE);
 		configSettings->Read(_T("Music"), &enableMusic, FALSE);
+		configSettings->Read(_T("Navigation"), &enableNavigation, FALSE);
+		configSettings->Read(_T("Route"), &enableRoute, FALSE);
 		autopilotModel = (AUTOPILOT_MODEL)configSettings->ReadLong(_T("Autopilot"), 0);
 		// Not ready to implement yet, probably never will....
 		//configSettings->Read(_T("SignalK"), &enableSignalK, FALSE);
@@ -520,6 +677,8 @@ bool TwoCan::LoadConfiguration(void) {
 		enableGateway = FALSE;
 		enableWaypoint = FALSE;
 		enableMusic = FALSE;
+		enableNavigation = FALSE;
+		enableRoute = FALSE;
 		enableSignalK = FALSE;
 		autopilotModel = AUTOPILOT_MODEL::NONE;
 
@@ -541,6 +700,8 @@ bool TwoCan::SaveConfiguration(void) {
 		configSettings->Write(_T("Gateway"), enableGateway);
 		configSettings->Write(_T("Waypoint"), enableWaypoint);
 		configSettings->Write(_T("Music"), enableMusic);
+		configSettings->Write(_T("Navigation"), enableNavigation);
+		configSettings->Write(_T("Route"), enableRoute);
 		configSettings->Write(_T("Autopilot"), (int)autopilotModel);
 		// Not ready to implement yet....
 		//configSettings->Write(_T("SignalK"), enableSignalK);
@@ -603,6 +764,8 @@ void TwoCan::StopDevice(void) {
 }
 
 void TwoCan::StartDevice(void) {
+	wxLogMessage("TwoCan Plugin, Version: %d.%d.%d, Build: %s", PLUGIN_VERSION_MAJOR,
+		PLUGIN_VERSION_MINOR, PLUGIN_VERSION_PATCH, GIT_HASH);
 	twoCanDevice = new TwoCanDevice(this);
 	int returnCode = twoCanDevice->Init(canAdapter);
 	if ((returnCode == TWOCAN_RESULT_SUCCESS) || (((returnCode & 0xFF0000) >> 16) == TWOCAN_ERROR_INVALID_WRITE_FUNCTION)) {
@@ -629,7 +792,7 @@ void TwoCan::StartDevice(void) {
 			// Autopilot Integration
 			if ((deviceMode == TRUE) && (autopilotModel != AUTOPILOT_MODEL::NONE)) {
 				twoCanAutopilot = new TwoCanAutopilot(autopilotModel);
-				wxLogMessage(_T("TwoCan Plugin, Created TwoCan Autopilot interface"));
+				wxLogMessage(_T("TwoCan Plugin, Created Autopilot interface"));
 			}
 
 		}

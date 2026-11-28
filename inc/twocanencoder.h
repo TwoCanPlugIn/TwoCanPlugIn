@@ -71,6 +71,30 @@ typedef struct NavigationData {
 	int track;
 } NavigationData;
 
+// 
+
+enum class RouteDirection {
+	COMPLETE = 0,
+	PARTIAL = 1
+};
+
+typedef struct WaypointData {
+	wxString waypointName;
+	double waypointLatitude;
+	double waypointLongitude;
+	friend bool operator == (const WaypointData& lhs, const WaypointData& rhs) {
+		return lhs.waypointName == rhs.waypointName &&
+			lhs.waypointLatitude == rhs.waypointLatitude &&
+			lhs.waypointLongitude == rhs.waypointLongitude;
+	}
+} WaypointData;
+
+typedef struct RouteData {
+	wxString routeName;
+	RouteDirection direction;
+	std::vector<WaypointData> routePoints;
+} RouteData;
+
 // Some DSC definitions
 enum class DSC_FORMAT_SPECIFIER {
 	GEO = 2,
@@ -231,12 +255,16 @@ public:
 
 	// Encode PGN 129283 NMEA Cross Track Error (XTE)
 	bool EncodePGN129283(const NMEA0183 *parser, std::vector<byte> *n2kMessage);
+	bool EncodePGN129283(double xte, CanMessage* nmeaMessage);
 
 	// Encode PGN 129284 Navigation Data
 	bool EncodePGN129284(const NMEA0183 *parser, std::vector<byte> *n2kMessage);
+	bool EncodePGN129284(double bearing, double distance, double speed, double latitude, double longitude, CanMessage* nmeaMessage);
+
 
 	// Encode PGN 129285 Navigation Route/WP Information
 	bool EncodePGN129285(const NMEA0183 *parser, std::vector<byte> *n2kMessage);
+	bool EncodePGN129285(wxString activeRoute, CanMessage* nmeaMessage);
 
 	// Encode PGN 129540 GNSS Satellites in View
 	bool EncodePGN129540(const NMEA0183 *parser, std::vector<byte> *n2kMessage);
@@ -249,6 +277,10 @@ public:
 
 	// Encode PGN 130074 NMEA Route & Waypoint Service - Waypoint List
 	bool EncodePGN130074(const NMEA0183 *parser, std::vector<byte> *n2kMessage);
+
+	// Encode PGN 130074 NMEA Route & Waypoint Service - Waypoint List, used by TwoCan's Export function
+	bool EncodePGN130074(wxString name, double waypointLatitude, 
+		double waypointLongitude, std::vector<byte>* n2kMessage);
 
 	// Encode PGN 130306 NMEA Wind
 	bool EncodePGN130306(const NMEA0183 *parser, std::vector<byte> *n2kMessage);
@@ -267,6 +299,9 @@ public:
 
 	// Encode PGN 130577 NMEA Direction Data
 	bool EncodePGN130577(const NMEA0183 *parser, std::vector<byte> *n2kMessage);
+
+	// Raymarine Proprietary Route & Waypoint
+	//bool EncodePGN130918(const NMEA0183* parser, std::vector<byte>* n2kMessage);
 		
 	private:	
 	// NMEA 0183 parser
@@ -284,6 +319,10 @@ public:
 	// Navigation Data for when the autopilot is engaged
 	// BUG BUG Is this used ??
 	NavigationData navigationData;
+
+	// Route & Waypoint data
+	RouteData routes;
+	std::vector<WaypointData> waypoints;
 
 	//If DSC sentence has a following DSE sentence, wait until it is received or times out, before transmitting PGN 129808 
 	wxTimer *dseTimer;

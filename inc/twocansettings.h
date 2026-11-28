@@ -26,6 +26,8 @@
 
 #include "twocanutils.h"
 
+#include "ocpn_plugin.h"
+
 #if defined (__LINUX__)
 #include "twocansocket.h"
 #endif
@@ -195,6 +197,12 @@ extern bool enableGateway;
 // If we are in active mode, whether we can control an autopilot
 extern AUTOPILOT_MODEL autopilotModel;
 
+// If we generate PGN 129283 (XTE) and 129284 (Navigation Data) when OpenCPN has an Active Route
+extern bool enableNavigation;
+
+// If we generate PGN 129285 (Route and Waypoint Data) when OpenCPN has an Active Route
+extern bool enableRoute;
+
 // If we are in active mode, whether we can control a Fusion Media Player
 extern bool enableMusic;
 
@@ -213,20 +221,41 @@ extern unsigned long uniqueId;
 // The current NMEA 2000 network address of this device
 extern int networkAddress;
 
+// Internal Events
+extern const wxEventType wxEVT_SENTENCE_RECEIVED_EVENT;
+
 // The icons for the dialog
 extern wxBitmap *_img_Toucan_16;
 extern wxBitmap *_img_Toucan_64;
+
+// Enough waypoint information for PGN 130074, no need to pass around a whole PlugIn_Waypoint
+typedef struct {
+	wxString waypointName;
+	double waypointLatitude;
+	double waypointLongitude;
+} Waypoint;
+
+// Waypoint List Control Sorting - Only suppot sorting on column 0; the waypoint name
+typedef struct {
+	wxListCtrl* listCtrl; // the list control to sort
+	bool sortAscending; // the order in which to sort the items (at present only ascending...
+} WaypointSorting;
+
+// The List Control Callback function to implement sorting
+int wxCALLBACK SortWaypoints(long  item1, long item2, long sortingData);
 
 class TwoCanSettings : public TwoCanSettingsBase
 {
 	
 public:
-	TwoCanSettings(wxWindow* parent, wxWindowID id = wxID_ANY, const wxString& title = _("Two Can Preferences"), const wxPoint& pos = wxDefaultPosition, const wxSize& size = wxDefaultSize, long style = wxDEFAULT_DIALOG_STYLE);
-	~TwoCanSettings() ;
+	TwoCanSettings(wxEvtHandler* handler, wxWindow* parent, wxWindowID id = wxID_ANY, const wxString& title = _("Two Can Preferences"), const wxPoint& pos = wxDefaultPosition, const wxSize& size = wxDefaultSize, long style = wxDEFAULT_DIALOG_STYLE);
+	~TwoCanSettings();
+	WaypointSorting waypointSorting;
 	
 protected:
 	//overridden methods from the base class
 	void OnInit(wxInitDialogEvent& event);
+	void OnPageChanged(wxNotebookEvent& event);
 	void OnChoiceInterfaces(wxCommandEvent &event);
 	void OnCheckPGN(wxCommandEvent &event);
 	void OnChoiceLogging(wxCommandEvent &event);
@@ -236,21 +265,34 @@ protected:
 	void OnCheckMedia(wxCommandEvent &event);
 	void OnCheckWaypoint(wxCommandEvent &event);
 	void OnAutopilotModelChanged(wxCommandEvent& event);
+	void OnCheckNavData(wxCommandEvent& event);
+	void OnCheckRouteData(wxCommandEvent& event);
+
 	void OnPause(wxCommandEvent &event);
 	void OnCopy(wxCommandEvent &event);
 	void OnOK(wxCommandEvent &event);
 	void OnApply(wxCommandEvent &event);
 	void OnCancel(wxCommandEvent &event);
 	void OnRightClick(wxMouseEvent& event);
-	void OnExportWaypoint(wxCommandEvent &event);
 	void OnDoubleClick(wxGridEvent& event);
+	void OnColumnClick(wxListEvent& event);
+	void OnWaypointSelected(wxListEvent& event);
+	void OnWaypointDeselected(wxListEvent& event);
+	void OnExportChoice(wxCommandEvent& event);
+	void OnImportChoice(wxCommandEvent& event);
+	void OnExport(wxCommandEvent& event);
 
 private:
 	void SaveSettings(void);
 	bool settingsDirty;
 	void GetDriverInfo(wxString fileName);
 	bool EnumerateDrivers(void);
+	void RequestRemoteWaypoints(void);
+	void RequestLocalWaypoints(void);
+	void SortWaypointList(bool sortOrder);
 	bool togglePGN;
+
+	wxEvtHandler* eventHandlerAddress;
 
 	wxWindow *parentWindow;
 	

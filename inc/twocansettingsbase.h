@@ -26,6 +26,8 @@
 #include <wx/grid.h>
 #include <wx/checkbox.h>
 #include <wx/radiobox.h>
+#include <wx/listctrl.h>
+#include <wx/radiobut.h>
 #include <wx/button.h>
 #include <wx/textctrl.h>
 #include <wx/statbmp.h>
@@ -65,6 +67,12 @@ class TwoCanSettingsBase : public wxDialog
 		wxStaticText* labelFunction;
 		wxPanel* panelAutopilot;
 		wxRadioBox* rdoBoxAutopilot;
+		wxCheckBox* chkSendNavData;
+		wxCheckBox* chkSendRouteData;
+		wxPanel* panelWaypoints;
+		wxRadioButton* rdoExport;
+		wxRadioButton* rdoImport;
+		wxButton* buttonExport;
 		wxPanel* panelDebug;
 		wxStaticText* labelDebug;
 		wxButton* btnPause;
@@ -78,6 +86,7 @@ class TwoCanSettingsBase : public wxDialog
 
 		// Virtual event handlers, override them in your derived class
 		virtual void OnInit( wxInitDialogEvent& event ) { event.Skip(); }
+		virtual void OnPageChanged( wxNotebookEvent& event ) { event.Skip(); }
 		virtual void OnChoiceInterfaces( wxCommandEvent& event ) { event.Skip(); }
 		virtual void OnCheckPGN( wxCommandEvent& event ) { event.Skip(); }
 		virtual void OnRightClick( wxMouseEvent& event ) { event.Skip(); }
@@ -89,6 +98,14 @@ class TwoCanSettingsBase : public wxDialog
 		virtual void OnCheckMedia( wxCommandEvent& event ) { event.Skip(); }
 		virtual void OnChoiceLogging( wxCommandEvent& event ) { event.Skip(); }
 		virtual void OnAutopilotModelChanged( wxCommandEvent& event ) { event.Skip(); }
+		virtual void OnCheckNavData( wxCommandEvent& event ) { event.Skip(); }
+		virtual void OnCheckRouteData( wxCommandEvent& event ) { event.Skip(); }
+		virtual void OnColumnClick( wxListEvent& event ) { event.Skip(); }
+		virtual void OnWaypointSelected( wxListEvent& event ) { event.Skip(); }
+		virtual void OnWaypointDeselected( wxListEvent& event ) { event.Skip(); }
+		virtual void OnExportChoice( wxCommandEvent& event ) { event.Skip(); }
+		virtual void OnImportChoice( wxCommandEvent& event ) { event.Skip(); }
+		virtual void OnExport( wxCommandEvent& event ) { event.Skip(); }
 		virtual void OnPause( wxCommandEvent& event ) { event.Skip(); }
 		virtual void OnCopy( wxCommandEvent& event ) { event.Skip(); }
 		virtual void OnOK( wxCommandEvent& event ) { event.Skip(); }
@@ -97,6 +114,7 @@ class TwoCanSettingsBase : public wxDialog
 
 
 	public:
+		wxListCtrl* listWaypoints;
 		wxTextCtrl* txtDebug;
 
 		TwoCanSettingsBase( wxWindow* parent, wxWindowID id = wxID_ANY, const wxString& title = wxT("Preferences"), const wxPoint& pos = wxDefaultPosition, const wxSize& size = wxSize( 548,652 ), long style = wxDEFAULT_DIALOG_STYLE );

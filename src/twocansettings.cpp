@@ -34,6 +34,7 @@
 // 2.0 - 04/07/2021 Bi-directional gateway, PCAP log files
 // 2.1 - 20/05/2022 Add configuration items for Media Player, Waypoint Creation and Autopilot
 // 2.2 - 11/12/2023 Cleanup Autopilot UI
+// 2.3 - 01/07/2025 Waypoint Export & Import, socketcand
 // Outstanding Features: 
 // 1. Prevent selection of driver that is not physically present
 // 2. Prevent user selecting both LogFile reader and Log Raw frames !
@@ -41,11 +42,26 @@
 
 #include "twocansettings.h"
 
+// Waypoint List Control Sorting
+int wxCALLBACK SortWaypoints(long item1, long item2, long sortData) {
+	WaypointSorting* waypointSorting = (WaypointSorting*)sortData;
+	wxString item1Text = waypointSorting->listCtrl->GetItemText(item1, 0);
+	wxString item2Text = waypointSorting->listCtrl->GetItemText(item2, 0);
+	if (waypointSorting->sortAscending) {
+		return wxCmpNatural(item1Text, item2Text);
+	}
+	else {
+		return wxCmpNatural(item2Text, item1Text);
+	}
+}
+
 // Constructor and destructor implementation
 // inherits froms TwoCanSettingsBase which was implemented using wxFormBuilder
-TwoCanSettings::TwoCanSettings(wxWindow* parent, wxWindowID id, const wxString& title, \
+TwoCanSettings::TwoCanSettings(wxEvtHandler* handler, wxWindow* parent, wxWindowID id, const wxString& title, \
 	const wxPoint& pos, const wxSize& size, long style )
 	: TwoCanSettingsBase(parent, id, title, pos, size, style) {
+
+	eventHandlerAddress = handler;
 
 	parentWindow = parent;
 
@@ -207,19 +223,53 @@ void TwoCanSettings::OnInit(wxInitDialogEvent& event) {
 		}
 	}
 
-		// BUG BUG I really don't understand wxWidgets sizers, but this seems to do what I want
+	// The Waypoint Tab
+	listWaypoints->EnableCheckBoxes(true);
+	listWaypoints->InsertColumn(0, "Name", wxLIST_FORMAT_LEFT, wxLIST_AUTOSIZE);
+	listWaypoints->InsertColumn(1, "Description", wxLIST_FORMAT_LEFT, 150);
+	listWaypoints->InsertColumn(2, "Latitude", wxLIST_FORMAT_LEFT, wxLIST_AUTOSIZE);
+	listWaypoints->InsertColumn(3, "Longitude", wxLIST_FORMAT_LEFT, wxLIST_AUTOSIZE);
+
+	listWaypoints->SetColumnWidth(0, wxLIST_AUTOSIZE_USEHEADER);
+	listWaypoints->SetColumnWidth(1, wxLIST_AUTOSIZE_USEHEADER);
+	listWaypoints->SetColumnWidth(2, wxLIST_AUTOSIZE_USEHEADER);
+	listWaypoints->SetColumnWidth(3, wxLIST_AUTOSIZE_USEHEADER);
+
+	// Initialize the structure for sorting waypoints alphapbetically
+	waypointSorting.listCtrl = listWaypoints;
+	waypointSorting.sortAscending = true;
+
+	buttonExport->Enable(false);
+	rdoImport->SetValue(false);
+	rdoExport->SetValue(true);
+
+	// BUG BUG I really don't understand wxWidgets sizers, but this seems to do what I want
 	wxSize newSize = this->GetSize();
 	dataGridNetwork->SetMinSize(wxSize(512, 20 * dataGridNetwork->GetDefaultRowSize()));
 	dataGridNetwork->SetMaxSize(wxSize(-1, 20 * dataGridNetwork->GetDefaultRowSize()));
 		
 	Fit();
+	CenterOnParent();
 
 	// After we've fitted in everything adjust the dataGrid column widths
-	int colWidth = (int)((dataGridNetwork->GetSize().GetWidth() - dataGridNetwork->GetRowLabelSize() - wxSystemSettings::GetMetric(wxSYS_VSCROLL_X, NULL)) / 3);
+	int colWidth = (int)((dataGridNetwork->GetSize().GetWidth() - 
+		dataGridNetwork->GetRowLabelSize() - wxSystemSettings::GetMetric(wxSYS_VSCROLL_X, NULL)) / 3);
 	dataGridNetwork->SetColSize(0, colWidth);
 	dataGridNetwork->SetColSize(1, colWidth);
 	dataGridNetwork->SetColSize(2, colWidth);
-	
+
+	// And the List Control for waypoints
+	colWidth = (int)((listWaypoints->GetSize().GetWidth() - 
+		wxSystemSettings::GetMetric(wxSYS_VSCROLL_X, NULL)) / listWaypoints->GetColumnCount());
+	listWaypoints->SetColumnWidth(0, colWidth);
+	listWaypoints->SetColumnWidth(1, colWidth);
+	listWaypoints->SetColumnWidth(2, colWidth);
+	listWaypoints->SetColumnWidth(3, colWidth);
+
+	// Import of Waypoints from Raymarine not ready yet, so hide these
+	rdoExport->Hide();
+	rdoImport->Hide();
+
 }
 
 // BUG BUG Should prevent the user from shooting themselves in the foot if they select a driver that is not present
@@ -266,9 +316,155 @@ void TwoCanSettings::OnDoubleClick(wxGridEvent& event) {
 		wxString::Format("Network Address: %d", index));
 }
 
-void TwoCanSettings::OnExportWaypoint(wxCommandEvent &event) {
-	wxMessageBox("Export Waypoint Settings Dialog");
+// When the Waypoint tab is selected, load all of the waypoints
+void TwoCanSettings::OnPageChanged(wxNotebookEvent& event) {
+	if (event.GetSelection() == 4) {
+
+		if (rdoExport->GetValue()) {
+			RequestLocalWaypoints();
+		}
+		else {
+			RequestRemoteWaypoints();
+		}
+	}
 }
+
+// For Export, iterate over the selected waypoints and export them via PGN 130074
+// For Import, iterate over the selected received waypoints and insert them into OpenCPN
+void TwoCanSettings::OnExport(wxCommandEvent& event) {
+	// Exporting selected waypoints
+	if (rdoExport->GetValue()) {
+		long index = listWaypoints->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_DONTCARE);
+		while (index != -1) {
+			if (listWaypoints->IsItemChecked(index)) {
+				Waypoint* waypoint = new Waypoint();
+				waypoint->waypointName = listWaypoints->GetItemText(index, 0);
+				waypoint->waypointLatitude = fromDMM_Plugin(listWaypoints->GetItemText(index, 2));
+				waypoint->waypointLongitude = fromDMM_Plugin(listWaypoints->GetItemText(index, 3));
+
+				wxCommandEvent* event = new wxCommandEvent(wxEVT_SENTENCE_RECEIVED_EVENT, WAYPOINT_EXPORT_EVENT);
+				event->SetString(waypoint->waypointName);
+				event->SetClientData(static_cast<void*>(waypoint));
+				wxQueueEvent(eventHandlerAddress, event);
+
+				// Provide some visual indication that we have exported the item.
+				listWaypoints->CheckItem(index, false);
+			}
+			index = listWaypoints->GetNextItem(index, wxLIST_NEXT_ALL, wxLIST_STATE_DONTCARE);
+		}
+	}
+	// Importing received waypoints
+	// BUG BUG Should refactor....
+	else {
+
+		long index = listWaypoints->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_DONTCARE);
+		while (index != -1) {
+			if (listWaypoints->IsItemChecked(index)) {
+
+				PlugIn_Waypoint waypoint;
+				waypoint.m_MarkName = listWaypoints->GetItemText(index, 0);
+				waypoint.m_MarkDescription = listWaypoints->GetItemText(index, 1);
+				waypoint.m_lat = fromDMM_Plugin(listWaypoints->GetItemText(index, 2));
+				waypoint.m_lon = fromDMM_Plugin(listWaypoints->GetItemText(index, 3));
+				waypoint.m_GUID = GetNewGUID();
+
+				AddSingleWaypoint(&waypoint, true);
+				listWaypoints->CheckItem(index, false);
+			}
+			index = listWaypoints->GetNextItem(index, wxLIST_NEXT_ALL, wxLIST_STATE_DONTCARE);
+		}
+	}
+}
+
+// Retrieve all of the waypoints from OpenCPN
+void TwoCanSettings::RequestLocalWaypoints(void) {
+
+	listWaypoints->DeleteAllItems();
+	
+	wxArrayString waypoints = GetWaypointGUIDArray();
+	std::unique_ptr<PlugIn_Waypoint> pluginWaypoint;
+	long index;
+
+	for (size_t i = 0; i < waypoints.GetCount(); i++) {
+		pluginWaypoint = GetWaypoint_Plugin(waypoints[i]);
+		if (pluginWaypoint != nullptr) {
+			index = listWaypoints->InsertItem(i, pluginWaypoint->m_MarkName);
+			listWaypoints->SetItem(index, 1, pluginWaypoint->m_MarkDescription);
+			// 1 - NE (Lat & Lon are Positive, 2 - SW - Lat & Lon are negative. 
+			// Weird API, As they are doubles could it not be determined from the sign ?
+			listWaypoints->SetItem(index, 2, toSDMM_PlugIn(1, pluginWaypoint->m_lat, true));
+			listWaypoints->SetItem(index, 3, toSDMM_PlugIn(2, pluginWaypoint->m_lon, true));
+			listWaypoints->SetItemData(index, index);
+		}
+	}
+	SortWaypointList(true);
+}
+
+// These two functions toggle the Export button depending on whether any waypoints are checked
+void TwoCanSettings::OnWaypointDeselected(wxListEvent& event) {
+	bool anyChecked = false;
+	long index = listWaypoints->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_DONTCARE);
+	while (index != -1) {
+		if (listWaypoints->IsItemChecked(index)) {
+			anyChecked = true;
+		}
+		index = listWaypoints->GetNextItem(index, wxLIST_NEXT_ALL, wxLIST_STATE_DONTCARE);
+	}
+	buttonExport->Enable(anyChecked);
+}
+
+void TwoCanSettings::OnWaypointSelected(wxListEvent& event) {
+	if (listWaypoints->IsItemChecked(event.GetItem())) {
+		buttonExport->Enable(true);
+	}
+}
+
+// Toggle the sort order for the waypoint names
+void TwoCanSettings::OnColumnClick(wxListEvent& event) {
+	if (event.GetColumn() == 0) {
+		SortWaypointList(!waypointSorting.sortAscending);
+	}
+}
+
+void TwoCanSettings::SortWaypointList(bool sortOrder) {
+	waypointSorting.sortAscending = sortOrder;
+	long index = listWaypoints->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_DONTCARE);
+	while (index != -1) {
+		listWaypoints->SetItemData(index, index);
+		index = listWaypoints->GetNextItem(index);
+	}
+	listWaypoints->SortItems(SortWaypoints, (wxIntPtr)&waypointSorting);
+}
+
+// We can export OpenCPN waypoints using PGN 130074 to B&G MFD's
+void TwoCanSettings::OnExportChoice(wxCommandEvent& event) {
+	rdoImport->SetValue(false);
+	rdoExport->SetValue(true);
+	RequestLocalWaypoints();
+	buttonExport->SetLabel("Export");
+	buttonExport->Enable(false);
+	buttonExport->Refresh();
+}
+
+// And we can request Raymarine Axiom MFD's to send their waypoints (and routes)
+// But in reality it's all kind of fucked up....
+void TwoCanSettings::OnImportChoice(wxCommandEvent& event) {
+	rdoImport->SetValue(true);
+	rdoExport->SetValue(false);
+	RequestRemoteWaypoints();
+	buttonExport->SetLabel("Import");
+	buttonExport->Enable(false);
+	buttonExport->Refresh();
+}
+
+// Raise an event with the plugin to issue PGN 126208 to request the waypoints via 130074
+void TwoCanSettings::RequestRemoteWaypoints(void) {
+	// Get the list control ready to receive the imported waypoints
+	listWaypoints->DeleteAllItems();
+	wxCommandEvent* event = new wxCommandEvent(wxEVT_SENTENCE_RECEIVED_EVENT, WAYPOINT_IMPORT_EVENT);
+	wxQueueEvent(eventHandlerAddress, event);
+}
+
 
 // Set whether the device is an actve or passive node on the NMEA 2000 network
 void TwoCanSettings::OnCheckMode(wxCommandEvent &event) {
@@ -302,6 +498,17 @@ void TwoCanSettings::OnCheckMedia(wxCommandEvent &event) {
 void TwoCanSettings::OnCheckWaypoint(wxCommandEvent &event) {
 	this->settingsDirty = TRUE;
 }
+
+// Enable/Disable generation of PGN's 129283 (XTE), 129284 (Nav Data) & 129285 (Route Data)
+// when OpenCPN activates a route
+void TwoCanSettings::OnCheckNavData(wxCommandEvent& event) {
+	this->settingsDirty = TRUE;
+}
+
+void TwoCanSettings::OnCheckRouteData(wxCommandEvent& event) {
+	this->settingsDirty = TRUE;
+}
+
 
 // Set autopilot model
 void TwoCanSettings::OnAutopilotModelChanged(wxCommandEvent& event) {
@@ -398,6 +605,16 @@ void TwoCanSettings::SaveSettings(void) {
 
 	autopilotModel = static_cast<AUTOPILOT_MODEL>(rdoBoxAutopilot->GetSelection());
 
+	enableNavigation = FALSE;
+	if (chkSendNavData->IsChecked()) {
+		enableNavigation = TRUE;
+	}
+
+	enableRoute = FALSE;
+	if (chkSendRouteData->IsChecked()) {
+		enableRoute = TRUE;
+	}
+
 	if (cmbInterfaces->GetSelection() != wxNOT_FOUND) {
 		canAdapter = adapters[cmbInterfaces->GetStringSelection()];
 	} 
@@ -474,7 +691,22 @@ wxString driversFolder = pluginDataFolder +  _T("drivers") + wxFileName::GetPath
 			wxLogMessage(_T("TwoCan Settings, Found CAN adapter: %s"),*it);
 			adapters[*it] = *it;
 		}
-		
+	}
+
+	// Add socketcand interfaces discovered on the network
+	// Should return something like socketcand://192.168.1.20:29536/can0"
+	std::vector<wxString> socketCandAdapters = TwoCanSocketCand::ListCanInterfaces();
+
+	for (auto it = socketCandAdapters.begin(); it != socketCandAdapters.end(); ++it) {
+				
+		wxString entry = *it;
+		int separator =	entry.Find('|');
+
+		if (separator != wxNOT_FOUND) {
+			wxString display = entry.Left(separator);
+			wxString connection = entry.Mid(separator + 1);
+			adapters[display] = connection;
+		}
 	}
 	
 #endif

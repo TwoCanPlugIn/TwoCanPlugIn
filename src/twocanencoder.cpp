@@ -33,6 +33,8 @@
 
 #include "twocanencoder.h"
 
+#include <ocpn_plugin.h>
+
 TwoCanEncoder::TwoCanEncoder(wxEvtHandler *handler) {
 	eventHandlerAddress = handler;
 	aisDecoder = new TwoCanAis();
@@ -164,8 +166,13 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 		if (nmeaParser.LastSentenceIDReceived == _T("APB")) {
 			if (nmeaParser.Parse()) {
 				if (!(supportedPGN & FLAGS_NAV)) {
-					// BUG BUG Ignored
+					if (EncodePGN129285(&nmeaParser, &payload)) {
+						header.pgn = 129285;
+						TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
+					}
+
 				}
+				return TRUE;
 			}
 			else {
 				wxLogMessage(_T("TwoCan Encoder Parse Error, %s: %s"), sentence, nmeaParser.ErrorMessage);
@@ -919,6 +926,7 @@ bool TwoCanEncoder::EncodeMessage(wxString sentence, std::vector<CanMessage> *ca
 					}
 
 				}
+				return TRUE;
 			}
 			else {
 				wxLogMessage(_T("TwoCan Encoder Parse Error, %s: %s"), sentence, nmeaParser.ErrorMessage);
@@ -2379,16 +2387,16 @@ bool TwoCanEncoder::EncodePGN129283(const NMEA0183 *parser, std::vector<byte> *n
 			else if (parser->Xte.FAAModeIndicator == _T("M")) {
 				xteMode = 4;
 			}
-			else { // BUG BUG Data not available??
-				xteMode = 0x0F;
+			else { // BUG BUG 0x0F means Data not available. Let's assume GPS
+				xteMode = 0x00;
 			}
 			
-			byte navigationTerminated = 0; //0 = No
+			byte navigationTerminated = 0; // 0 = No
 
 			n2kMessage->push_back( (xteMode & 0x0F) | ((navigationTerminated << 6) & 0xC0));
 	
 			double rawXTE = parser->Xte.CrossTrackErrorDistance;
-			int crossTrackError;
+			int crossTrackError = INT_MAX;
 
 			if (nmeaParser.Xte.CrossTrackUnits == _T("N")) {
 				crossTrackError = (int)(100 *  rawXTE / CONVERT_METRES_NAUTICAL_MILES);
@@ -2407,9 +2415,20 @@ bool TwoCanEncoder::EncodePGN129283(const NMEA0183 *parser, std::vector<byte> *n
 			n2kMessage->push_back((crossTrackError >> 16) & 0xFF);
 			n2kMessage->push_back((crossTrackError >> 24) & 0xFF);
 
+			n2kMessage->push_back(0xFF);
+			n2kMessage->push_back(0xFF);
+
 			return TRUE;
 		}
 	}
+
+//					   Arrival
+//	     Valid   L or R| Perp     T or M   Bearing T or M   T or M
+//		   |       |   | |         |          |     |         |
+//$ECAPB,A,A,0.088,L,N,V,V,221.016,T,Bells ,220.207,T,220.207,T*71
+//	     |     |     |      |         |                  |
+//	   Valid  XTE   Units  BearingO   Dest             Heading
+
 
 	// Not invoked
 	else if (parser->LastSentenceIDParsed == _T("APB")) {
@@ -2427,7 +2446,7 @@ bool TwoCanEncoder::EncodePGN129283(const NMEA0183 *parser, std::vector<byte> *n
 			n2kMessage->push_back( (xteMode & 0x0F) | ((navigationTerminated << 6) & 0xC0));
 	
 			double rawXTE = parser->Apb.CrossTrackErrorMagnitude;
-			int crossTrackError;
+			int crossTrackError = INT_MAX;
 
 			if (nmeaParser.Apb.CrossTrackUnits == _T("N")) {
 				crossTrackError = (int)(100 *  rawXTE / CONVERT_METRES_NAUTICAL_MILES);
@@ -2501,12 +2520,15 @@ bool TwoCanEncoder::EncodePGN129283(const NMEA0183 *parser, std::vector<byte> *n
 	return FALSE;
 }
 
-// Encode payload for PGN 129284 Navigation Data
-//$--BWC, hhmmss.ss, llll.ll, a, yyyyy.yy, a, x.x, T, x.x, M, x.x, N, c--c, a*hh<CR><LF>
-//$--BWR, hhmmss.ss, llll.ll, a, yyyyy.yy, a, x.x, T, x.x, M, x.x, N, c--c, a*hh<CR><LF>
-//$--BOD, x.x, T, x.x, M, c--c, c--c*hh<CR><LF>
-//$--WCV, x.x, N, c--c, a*hh<CR><LF>
 
+
+//	 		   L or R  Dest                          Range         WCV   Mode
+// 	              |       |                             |             |     |
+// $ECRMB,A,0.088,L,001,Bells ,3830.779,S,14410.470,E,6.258,220.207,8.390,V,A*2E
+//	      |    |     |             |          |                |          |
+//      Valid XTE  Origin        Dest Lat   Dest Lon         Bearing   Arrival
+
+// Encode payload for PGN 129284 Navigation Data
 // Generated when OpenCPN is navigating to a waypoint or following a route
 bool TwoCanEncoder::EncodePGN129284(const NMEA0183* parser, std::vector<byte>* n2kMessage) {
 
@@ -2524,7 +2546,7 @@ bool TwoCanEncoder::EncodePGN129284(const NMEA0183* parser, std::vector<byte>* n
 			n2kMessage->push_back((distance >> 16) & 0xFF);
 			n2kMessage->push_back((distance >> 24) & 0xFF);
 
-			byte bearingRef = HEADING_TRUE;
+			byte bearingRef = HEADING_TRUE; // RMB Sentence the Bearings are always True
 
 			byte perpendicularCrossed = 0;
 
@@ -2538,24 +2560,20 @@ bool TwoCanEncoder::EncodePGN129284(const NMEA0183* parser, std::vector<byte>* n
 			unsigned short daysSinceEpoch;
 			unsigned int secondsSinceMidnight;
 
-			if (parser->Rmb.DestinationClosingVelocityKnots != 0) {
+			if (parser->Rmb.DestinationClosingVelocityKnots > 0) {
 
-				// Calculate time to destination in seconds
-				unsigned int voyageSeconds = 3600 * (parser->Rmb.RangeToDestinationNauticalMiles / parser->Rmb.DestinationClosingVelocityKnots);
-				unsigned short voyageDays = (voyageSeconds / 86400);
-
-				std::time_t epochSeconds = std::time(0);
-				daysSinceEpoch = static_cast<unsigned short>(epochSeconds / 86400);
-				secondsSinceMidnight = static_cast<unsigned int>(epochSeconds - (daysSinceEpoch * 86400));
-
-				// Add the Days & Seconds on voyage
-				daysSinceEpoch += voyageDays;
-				secondsSinceMidnight += (voyageSeconds - (voyageDays * 86400));
-				if (secondsSinceMidnight > 86400) { // Rolled over into the next day
-					secondsSinceMidnight -= 86400;
-					daysSinceEpoch += 1;
-				}
-				secondsSinceMidnight *= 1000;
+				// Calculate time to destination 
+				wxDateTime now = wxDateTime::Now();
+				wxDateTime epoch((time_t)0);
+				// Elapsed time is in hours
+				double elapsedTime = parser->Rmb.RangeToDestinationNauticalMiles/ parser->Rmb.DestinationClosingVelocityKnots;
+				unsigned int hours = floor(elapsedTime);
+				unsigned int minutes = round((elapsedTime - (double)hours) * 60.0f);
+				now.Add(wxTimeSpan::Hours(hours));
+				now.Add(wxTimeSpan::Minutes(minutes));
+				wxTimeSpan dateDiff = now - epoch;
+				daysSinceEpoch = dateDiff.GetDays();
+				secondsSinceMidnight = ((dateDiff.GetSeconds() - (daysSinceEpoch * 86400)).GetValue()) * 10000;
 			}
 			else {
 				daysSinceEpoch = USHRT_MAX;
@@ -2578,18 +2596,22 @@ bool TwoCanEncoder::EncodePGN129284(const NMEA0183* parser, std::vector<byte>* n
 			n2kMessage->push_back(bearingPosition & 0xFF);
 			n2kMessage->push_back((bearingPosition >> 8) & 0xFF);
 
-			wxString originWaypointId = parser->Rmb.From;
-			// BUG BUG Need to get the waypointId
-			n2kMessage->push_back(0x01);
-			n2kMessage->push_back(0x00);
-			n2kMessage->push_back(0x00);
-			n2kMessage->push_back(0x00);
+			unsigned int waypointId;
+			if (!parser->Rmb.From.ToUInt(&waypointId)) {
+				waypointId = 0x01;
+			}
+			n2kMessage->push_back(waypointId & 0xFF);
+			n2kMessage->push_back((waypointId >> 8) & 0xFF);
+			n2kMessage->push_back((waypointId >> 16) & 0xFF);
+			n2kMessage->push_back((waypointId >> 24) & 0xFF);
 
-			wxString destinationWaypointId = parser->Rmb.To;
-			n2kMessage->push_back(0x02);
-			n2kMessage->push_back(0x00);
-			n2kMessage->push_back(0x00);
-			n2kMessage->push_back(0x00);
+			if (!parser->Rmb.To.ToUInt(&waypointId)) {
+				waypointId = 0x02;
+			}
+			n2kMessage->push_back(waypointId & 0xFF);
+			n2kMessage->push_back((waypointId >> 8) & 0xFF);
+			n2kMessage->push_back((waypointId >> 16) & 0xFF);
+			n2kMessage->push_back((waypointId >> 24) & 0xFF);
 
 			int latitude = parser->Rmb.DestinationPosition.Latitude.Latitude * 1e7;
 			if (parser->Rmb.DestinationPosition.Latitude.Northing == NORTHSOUTH::South) {
@@ -2610,97 +2632,128 @@ bool TwoCanEncoder::EncodePGN129284(const NMEA0183* parser, std::vector<byte>* n
 			n2kMessage->push_back((longitude >> 16) & 0xFF);
 			n2kMessage->push_back((longitude >> 24) & 0xFF);
 
-			unsigned short waypointClosingVelocity = 100 * (parser->Rmb.DestinationClosingVelocityKnots / CONVERT_MS_KNOTS);
+			short waypointClosingVelocity = 100 * (parser->Rmb.DestinationClosingVelocityKnots / CONVERT_MS_KNOTS);
 			n2kMessage->push_back(waypointClosingVelocity & 0xFF);
 			n2kMessage->push_back((waypointClosingVelocity >> 8) & 0xFF);
 
 			return TRUE;
 		}
 	}
-
+	
 	return FALSE;
 }
 
 // Encode payload for PGN 129285 Route and Waypoint Information
-// $--RTE,x.x,x.x,a,c--c,c--c, ..��... c--c*hh<CR><LF>
-// and 
-// $--WPL,llll.ll,a,yyyyy.yy,a,c--c
-bool TwoCanEncoder::EncodePGN129285(const NMEA0183 *parser, std::vector<byte> *n2kMessage) {
-	
-	// Need to construct a route/waypoint thingy......
-	// This is what we are sent
-	//'$ECWPL,4740.899,N,12224.470,W,001*72',
-	//'$ECWPL,4741.661,N,12226.537,W,One*0F',
-	//'$ECWPL,4742.669,N,12226.395,W,Two*02',
-	//'$ECWPL,4745.423,N,12225.527,W,Three*07',
-	//'$ECWPL,4741.008,N,12224.334,W,005*70',
-	//'$ECRTE,3,1,c,Route One,001,One*6C',
-	//'$ECRTE,3,2,c,Route One,Two,Three*18',
-	//'$ECRTE,3,3,c,Route One,005*02')
+// The presumption is that we have already received the WPL sentences
+bool TwoCanEncoder::EncodePGN129285(const NMEA0183* parser, std::vector<byte>* n2kMessage) {
 
-	// Use the Plugin_Route
-	/*
-	unsigned short rps;
-	rps = n2kMessage[0] | (n2kMessage[1] << 8);
+	int numberOfMessages;
+	int messageNumber;
 
-	unsigned short nItems;
-	nItems = n2kMessage[2] | (n2kMessage[3] << 8);
+	if (parser->LastSentenceIDParsed == _T("RTE")) {
 
-	unsigned short databaseVersion;
-	databaseVersion = n2kMessage[4] | (n2kMessage[5] << 8);
+		numberOfMessages = parser->Rte.total_number_of_messages;
+		messageNumber = parser->Rte.message_number;
 
-	unsigned short routeID;
-	routeID = n2kMessage[6] | (n2kMessage[7] << 8);
+		if (parser->Rte.message_number == 1) {
+			// This is the first message so reset the list of waypoints
+			routes.routePoints.clear();
+			routes.routeName = parser->Rte.RouteName;
 
-	unsigned char direction; // I presume forward/reverse
-	direction = n2kMessage[8] & 0xC0;
-
-	unsigned char supplementaryInfo;
-	supplementaryInfo = n2kMessage[8] & 0x30;
-
-	// NMEA reserved
-	// unsigned short reservedA = n2kMessage[8} & 0x0F;
-
-	std::string routeName;
-	// BUG BUG If this is null terminated, just use strcpy
-	for (int i = 0; i < 255; i++) {
-		if (isprint(n2kMessage[9 + i])) {
-			routeName.append(1, n2kMessage[9 + i]);
+			// Do we care about this ?
+			routes.direction = parser->Rte.m_complete_char == 'C' ? RouteDirection::COMPLETE : RouteDirection::PARTIAL;
 		}
-	}
 
-	// NMEA reserved n2kMessage[264]
-	//unsigned int reservedB = n2kMessage[264];
-
-	// repeated fields
-	for (unsigned int i = 0; i < nItems; i++) {
-		int waypointID;
-		waypointID = n2kMessage[265 + (i * 265)] | (n2kMessage[265 + (i * 265) + 1] << 8);
-
-		std::string waypointName;
-		for (int j = 0; j < 255; j++) {
-			if (isprint(n2kMessage[265 + (i * 265) + 266 + j])) {
-				waypointName.append(1, n2kMessage[265 + (i * 265) + 266 + j]);
+		// One would hope we are not receiving RTE sentences simultaneously from multiple sources
+		if (parser->Rte.RouteName == routes.routeName) {
+			for (size_t i = 0; i < parser->Rte.Waypoints.Count(); i++) {
+				WaypointData waypoints;
+				waypoints.waypointName = parser->Rte.Waypoints.Item(i);
+				routes.routePoints.push_back(waypoints);
 			}
 		}
 
-		double latitude = n2kMessage[265 + (i * 265) + 257] | (n2kMessage[265 + (i * 265) + 258] << 8) | (n2kMessage[265 + (i * 265) + 259] << 16) | (n2kMessage[265 + (i * 265) + 260] << 24);
-		int latitudeDegrees = (int)latitude;
-		double latitudeMinutes = (latitude - latitudeDegrees) * 60;
+		if (messageNumber == numberOfMessages) {
 
-		double longitude = n2kMessage[265 + (i * 265) + 261] | (n2kMessage[265 + (i * 265) + 262] << 8) | (n2kMessage[265 + (i * 265) + 263] << 16) | (n2kMessage[265 + (i * 265) + 264] << 24);
-		int longitudeDegrees = (int)longitude;
-		double longitudeMinutes = (longitude - longitudeDegrees) * 60;
+			// we have all the sentences
+			
+			// Iterate over the waypoints in the route & from the WPL sentences to get the lat/lon
+			for (auto& routePoint : routes.routePoints) {
+				auto it = std::find_if(waypoints.begin(), waypoints.end(), [&routePoint](const WaypointData& waypoint) {
+					return waypoint.waypointName == routePoint.waypointName;
+					});
 
-		nmeaSentences->push_back(wxString::Format("$IIWPL,%02d%05.2f,%c,%03d%05.2f,%c,%s",
-			abs(latitudeDegrees), fabs(latitudeMinutes), latitude >= 0 ? 'N' : 'S',
-			abs(longitudeDegrees), fabs(longitudeMinutes), longitude >= 0 ? 'E' : 'W',
-			waypointName.c_str()));
+				if (it != waypoints.end()) {
+					// Match found, update the routePoint with the waypoint's latitude and longitude
+					routePoint.waypointLatitude = it->waypointLatitude;
+					routePoint.waypointLongitude = it->waypointLongitude;
+				}
+			}
+
+			// Now construct and generate the PGN
+			n2kMessage->clear();
+
+			unsigned short startRPS = 0;
+			n2kMessage->push_back(startRPS & 0xFF);
+			n2kMessage->push_back((startRPS >> 8) & 0xFF);
+
+			unsigned short items = routes.routePoints.size();
+			n2kMessage->push_back(items & 0xFF);
+			n2kMessage->push_back((items << 8) & 0xFF);
+
+			unsigned short databaseId = USHRT_MAX;
+			n2kMessage->push_back(databaseId & 0xFF);
+			n2kMessage->push_back((databaseId << 8) & 0xFF);
+
+			unsigned short routeId = 0x01; // OpenCPN should use the SQL ROWID as a NMEA 2000 route Id.
+			n2kMessage->push_back(routeId & 0xFF);
+			n2kMessage->push_back((routeId >> 8) & 0xFF);
+
+			byte routeDirection = 0; // 0 = Forward, 1 = Reverse
+			byte supplementaryInformation = 0;
+			n2kMessage->push_back((routeDirection & 0x07) | (supplementaryInformation & 0x18) | 0xE0);
+
+			// Route Name, Text with length & control byte
+			n2kMessage->push_back(routes.routeName.size() + 2);
+			n2kMessage->push_back(0x01); // First byte of Route Name indicates ASCII or Unicode encoding
+			for (auto it = routes.routeName.begin(); it != routes.routeName.end(); ++it) {
+				n2kMessage->push_back(*it);
+			}	
+
+			n2kMessage->push_back(0xFF); // A reserved field
+
+			// Iterate through the waypoints
+			for (size_t i = 0; i < routes.routePoints.size(); i++) {
+
+				n2kMessage->push_back(i & 0xFF);
+				n2kMessage->push_back((i >> 8) & 0xFF);
+
+				n2kMessage->push_back(routes.routePoints.at(i).waypointName.size() + 2);
+				n2kMessage->push_back(0x01);
+				for (auto it = routes.routePoints.at(i).waypointName.begin(); it != routes.routePoints.at(i).waypointName.end(); ++it) {
+					n2kMessage->push_back(*it);
+				}
+
+				int latitude = routes.routePoints.at(i).waypointLatitude * 1e7;
+				n2kMessage->push_back(latitude & 0xFF);
+				n2kMessage->push_back((latitude >> 8) & 0xFF);
+				n2kMessage->push_back((latitude >> 16) & 0xFF);
+				n2kMessage->push_back((latitude >> 24) & 0xFF);
+
+				int longitude = routes.routePoints.at(i).waypointLongitude * 1e7;
+				n2kMessage->push_back(longitude & 0xFF);
+				n2kMessage->push_back((longitude >> 8) & 0xFF);
+				n2kMessage->push_back((longitude >> 16) & 0xFF);
+				n2kMessage->push_back((longitude >> 24) & 0xFF);
+			}
+		}
+
+		return TRUE;
 	}
-	*/
-	return TRUE;
 
+	return FALSE;
 }
+
 
 // Encode payload for PGN 129540 GNSS Satellites in View
 bool TwoCanEncoder::EncodePGN129540(const NMEA0183* parser, std::vector<byte>* n2kMessage) {
@@ -3103,77 +3156,100 @@ bool TwoCanEncoder::EncodePGN129808(const NMEA0183* parser, std::vector<byte>* n
 	return FALSE;
 }
 
-// Encode payload for PGN130074 NMEA Waypoint Location
+// Generate PGN 130074 when exporting a waypoint from OpenCPN
+bool TwoCanEncoder::EncodePGN130074(wxString name, double waypointLatitude, double waypointLongitude, std::vector<byte>* n2kMessage) {
+	n2kMessage->clear();
+
+	unsigned short startingWaypointId = 0;
+	n2kMessage->push_back(startingWaypointId & 0xFF);
+	n2kMessage->push_back((startingWaypointId >> 8) & 0xFF);
+
+	unsigned short items = 1;
+	n2kMessage->push_back(items & 0xFF);
+	n2kMessage->push_back((items << 8) & 0xFF);
+
+	unsigned short validItems = 1;
+	n2kMessage->push_back(validItems & 0xFF);
+	n2kMessage->push_back((validItems << 8) & 0xFF);
+
+	unsigned short databaseId = USHRT_MAX;
+	n2kMessage->push_back(databaseId & 0xFF);
+	n2kMessage->push_back((databaseId >> 8) & 0xFF);
+
+	// reserved;
+	n2kMessage->push_back(0xFF);
+	n2kMessage->push_back(0xFF);
+
+	// We'll make an id using the waypoint name
+	// Wouldn't it be nice if there was a unique GUID ?
+	unsigned short waypointId;
+	unsigned short pair1 = 0;
+	unsigned short pair2 = 0;
+	for (unsigned int i = 0; i < name.size(); i++) {
+		pair1 = pair1 ^ (unsigned short)name.at(i);
+	}
+	for (int i = name.size() - 1; i >= 0; i--) {
+		pair2 = pair2 ^ (unsigned short)name.at(i);
+	}
+	waypointId = (((pair1 + pair2) * (pair1 + pair2 + 1)) / 2) + pair2;
+
+	n2kMessage->push_back(waypointId & 0xFF);
+	n2kMessage->push_back((waypointId << 8) & 0xFF);
+
+	// Text with length & control byte
+	n2kMessage->push_back(name.size() + 2);
+	n2kMessage->push_back(0x01); // First byte of Waypoint Name indicates ASCII or UUnicode encoding
+	for (auto it = name.begin(); it != name.end(); ++it) {
+		n2kMessage->push_back(*it);
+	}
+
+	int latitude = waypointLatitude * 1e7;
+	n2kMessage->push_back(latitude & 0xFF);
+	n2kMessage->push_back((latitude >> 8) & 0xFF);
+	n2kMessage->push_back((latitude >> 16) & 0xFF);
+	n2kMessage->push_back((latitude >> 24) & 0xFF);
+
+	int longitude = waypointLongitude * 1e7;
+
+	n2kMessage->push_back(longitude & 0xFF);
+	n2kMessage->push_back((longitude >> 8) & 0xFF);
+	n2kMessage->push_back((longitude >> 16) & 0xFF);
+	n2kMessage->push_back((longitude >> 24) & 0xFF);
+
+	return TRUE;
+}
+
+// Encode payload for PGN130074 NMEA Waypoint upon reception of a WPL sentence
 bool TwoCanEncoder::EncodePGN130074(const NMEA0183* parser, std::vector<byte>* n2kMessage) {
 
 	if (parser->LastSentenceIDParsed == _T("WPL")) {
 
-		unsigned short startingWaypointId = 0;
-		n2kMessage->push_back(startingWaypointId & 0xFF);
-		n2kMessage->push_back((startingWaypointId >> 8) & 0xFF);
-
-		unsigned short items = 1;
-		n2kMessage->push_back(items & 0xFF);
-		n2kMessage->push_back((items << 8) & 0xFF);
-
-		unsigned short validItems = 1;
-		n2kMessage->push_back(validItems & 0xFF);
-		n2kMessage->push_back((validItems << 8) & 0xFF);
-
-		unsigned short databaseId = 0;
-		n2kMessage->push_back(databaseId & 0xFF);
-		n2kMessage->push_back((databaseId >> 8) & 0xFF);
-
-		// reserved;
-		n2kMessage->push_back(0xFF);
-		n2kMessage->push_back(0xFF);
-
-		// We'll make an id using the waypoint name
-		// Wouldn't it be nice if there was a unique GUID ?
-		unsigned short waypointId;
-		unsigned short pair1 = 0;
-		unsigned short pair2 = 0;
-		for (unsigned int i = 0; i < parser->Wpl.To.size(); i++) {
-			pair1 = pair1 ^ (unsigned short)parser->Wpl.To[i];
-		}
-		for (int i = parser->Wpl.To.size() - 1; i >= 0; i--) {
-			pair2 = pair2 ^ (unsigned short)parser->Wpl.To[i];
-		}
-		waypointId = (((pair1 + pair2) * (pair1 + pair2 + 1)) / 2) + pair2;
-
-		n2kMessage->push_back(waypointId & 0xFF);
-		n2kMessage->push_back((waypointId << 8) & 0xFF);
-
-		// Text with length & control byte
-		n2kMessage->push_back(parser->Wpl.To.size() + 2);
-		n2kMessage->push_back(0x01); // First byte of Waypoint Name indicates ASCII or UUnicode encoding
-		for (auto it = parser->Wpl.To.begin(); it != parser->Wpl.To.end(); ++it) {
-			n2kMessage->push_back(*it);
-		}
-
-		int latitude = parser->Wpl.Position.Latitude.Latitude * 1e7;
+		double latitude = parser->Wpl.Position.Latitude.Latitude;
+		double longitude = parser->Wpl.Position.Longitude.Longitude;
 
 		if (parser->Wpl.Position.Latitude.Northing == South) {
 			latitude = -latitude;
 		}
-		n2kMessage->push_back(latitude & 0xFF);
-		n2kMessage->push_back((latitude >> 8) & 0xFF);
-		n2kMessage->push_back((latitude >> 16) & 0xFF);
-		n2kMessage->push_back((latitude >> 24) & 0xFF);
-
-		int longitude = parser->Wpl.Position.Longitude.Longitude * 1e7;
 
 		if (parser->Wpl.Position.Longitude.Easting == West) {
 			longitude = -longitude;
 		}
-		n2kMessage->push_back(longitude & 0xFF);
-		n2kMessage->push_back((longitude >> 8) & 0xFF);
-		n2kMessage->push_back((longitude >> 16) & 0xFF);
-		n2kMessage->push_back((longitude >> 24) & 0xFF);
 
-		return TRUE;
+		// Save the WPL in a list, incase we receive a RTE sentence, in which case 
+		// we can generate PGN 129285
+		WaypointData waypointItem;
+		waypointItem.waypointName = parser->Wpl.To;
+		waypointItem.waypointLatitude = latitude;
+		waypointItem.waypointLongitude = longitude;
+
+		// Only add it if it has not been added previously
+		//if (std::find(waypoints.begin(), waypoints.end(), waypointItem) != waypoints.end()) {
+			waypoints.push_back(waypointItem);
+			// Generate the PGN
+			return EncodePGN130074(parser->Wpl.To, latitude, longitude, n2kMessage);
+		//}
 	}
-	return FALSE;
+		return FALSE;
 }
 
 
@@ -3357,8 +3433,210 @@ bool TwoCanEncoder::EncodePGN130577(const NMEA0183 *parser, std::vector<byte> *n
 
 		return TRUE;
 	}
-	else {
-		return FALSE;
+	return FALSE;
+}
+
+
+// The following three functions are invoked from ActiveLegInfo received by the plugin 
+// when OpenCPN has activated a route or waypoint
+
+// Generate PGN 129283 (Cross Track Error) when there is an Active Route
+bool TwoCanEncoder::EncodePGN129283(double xte, CanMessage* canMessage) {
+
+	canMessage->payload.clear();
+
+	byte xteMode = 0; // Assume GPS
+	byte navigationTerminated = 0;
+
+	canMessage->payload.push_back((xteMode & 0x0F) | ((navigationTerminated << 6) & 0xC0));
+
+	int crossTrackError = (int)(100 * xte / CONVERT_METRES_NAUTICAL_MILES);
+
+	canMessage->payload.push_back(crossTrackError & 0xFF);
+	canMessage->payload.push_back((crossTrackError >> 8) & 0xFF);
+	canMessage->payload.push_back((crossTrackError >> 16) & 0xFF);
+	canMessage->payload.push_back((crossTrackError >> 24) & 0xFF);
+
+	canMessage->payload.push_back(0xFF);
+	canMessage->payload.push_back(0xFF);
+
+	canMessage->header.destination = CONST_GLOBAL_ADDRESS;
+	canMessage->header.pgn = 129283;
+
+	return TRUE;
+}
+
+// Generate PGN 129284 (Navigation Information) when there is an Active Route
+bool TwoCanEncoder::EncodePGN129284(double bearing,	double dtw, double speed, double destinationLatitude, double destinationLongitude, CanMessage* canMessage) {
+
+	canMessage->payload.clear();
+
+	canMessage->payload.push_back(sequenceId);
+
+	unsigned int distance = 100 * (dtw / CONVERT_METRES_NAUTICAL_MILES);
+	canMessage->payload.push_back(distance & 0xFF);
+	canMessage->payload.push_back((distance >> 8) & 0xFF);
+	canMessage->payload.push_back((distance >> 16) & 0xFF);
+	canMessage->payload.push_back((distance >> 24) & 0xFF);
+
+	byte bearingRef = HEADING_TRUE; // I think OpenCPN bearings are always true
+
+	byte perpendicularCrossed = 0;
+
+	byte circleEntered = 0;
+
+	byte calculationType = 0;
+
+	canMessage->payload.push_back((bearingRef & 0x03) | ((perpendicularCrossed << 2) & 0x0C) |
+		((circleEntered << 4) & 0x30) | ((calculationType << 6) & 0xC0));
+
+	unsigned short daysSinceEpoch = USHRT_MAX;
+	unsigned int secondsSinceMidnight = UINT_MAX;
+
+	if ( speed > 0) {
+
+		// Calculate time to destination 
+		wxDateTime now = wxDateTime::Now();
+		wxDateTime epoch((time_t)0);
+		// Elapsed time is in hours
+		double elapsedTime = dtw / speed;
+		unsigned int hours = floor(elapsedTime);
+		unsigned int minutes = round((elapsedTime - (double)hours) * 60.0f);
+		now.Add(wxTimeSpan::Hours(hours));
+		now.Add(wxTimeSpan::Minutes(minutes));
+		wxTimeSpan dateDiff = now - epoch;
+		daysSinceEpoch = dateDiff.GetDays();
+		secondsSinceMidnight = ((dateDiff.GetSeconds() - (daysSinceEpoch * 86400)).GetValue()) * 10000;
 	}
 
+	canMessage->payload.push_back(secondsSinceMidnight & 0xFF);
+	canMessage->payload.push_back((secondsSinceMidnight >> 8) & 0xFF);
+	canMessage->payload.push_back((secondsSinceMidnight >> 16) & 0xFF);
+	canMessage->payload.push_back((secondsSinceMidnight >> 24) & 0xFF);
+
+	canMessage->payload.push_back(daysSinceEpoch & 0xFF);
+	canMessage->payload.push_back((daysSinceEpoch >> 8) & 0xFF);
+
+	unsigned short bearingOrigin = USHRT_MAX;
+	canMessage->payload.push_back(bearingOrigin & 0xFF);
+	canMessage->payload.push_back((bearingOrigin >> 8) & 0xFF);
+
+	unsigned short bearingPosition = 10000 * DEGREES_TO_RADIANS(bearing);
+	canMessage->payload.push_back(bearingPosition & 0xFF);
+	canMessage->payload.push_back((bearingPosition >> 8) & 0xFF);
+
+	unsigned int waypointId = 0x01;
+	canMessage->payload.push_back(waypointId & 0xFF);
+	canMessage->payload.push_back((waypointId >> 8) & 0xFF);
+	canMessage->payload.push_back((waypointId >> 16) & 0xFF);
+	canMessage->payload.push_back((waypointId >> 24) & 0xFF);
+
+	waypointId = 0x02;
+	canMessage->payload.push_back(waypointId & 0xFF);
+	canMessage->payload.push_back((waypointId >> 8) & 0xFF);
+	canMessage->payload.push_back((waypointId >> 16) & 0xFF);
+	canMessage->payload.push_back((waypointId >> 24) & 0xFF);
+
+	int latitude = destinationLatitude * 1e7;
+	canMessage->payload.push_back(latitude & 0xFF);
+	canMessage->payload.push_back((latitude >> 8) & 0xFF);
+	canMessage->payload.push_back((latitude >> 16) & 0xFF);
+	canMessage->payload.push_back((latitude >> 24) & 0xFF);
+
+	int longitude = destinationLongitude * 1e7;
+	canMessage->payload.push_back(longitude & 0xFF);
+	canMessage->payload.push_back((longitude >> 8) & 0xFF);
+	canMessage->payload.push_back((longitude >> 16) & 0xFF);
+	canMessage->payload.push_back((longitude >> 24) & 0xFF);
+
+	short waypointClosingVelocity = 100 * (speed/ CONVERT_MS_KNOTS);
+	canMessage->payload.push_back(waypointClosingVelocity & 0xFF);
+	canMessage->payload.push_back((waypointClosingVelocity >> 8) & 0xFF);
+
+	canMessage->header.destination = CONST_GLOBAL_ADDRESS;
+	canMessage->header.pgn = 129284;
+
+	return TRUE;
+}
+
+// Generate PGN 129285 when OpenCPN has an Active Route
+bool TwoCanEncoder::EncodePGN129285(wxString routeGUID, CanMessage* canMessage) {
+
+	canMessage->payload.clear();
+
+	if (!routeGUID.IsEmpty()) {
+
+		std::unique_ptr<PlugIn_Route> activeRoute;
+		activeRoute = GetRoute_Plugin(routeGUID);
+
+		unsigned short startRPS = 0;
+		canMessage->payload.push_back(startRPS & 0xFF);
+		canMessage->payload.push_back((startRPS >> 8) & 0xFF);
+
+		unsigned short items = activeRoute->pWaypointList->GetCount();
+		canMessage->payload.push_back(items & 0xFF);
+		canMessage->payload.push_back((items << 8) & 0xFF);
+
+		unsigned short databaseId = USHRT_MAX;
+		canMessage->payload.push_back(databaseId & 0xFF);
+		canMessage->payload.push_back((databaseId << 8) & 0xFF);
+
+		unsigned short routeId = 0x01; // OpenCPN should use the SQL ROWID as a NMEA 2000 route Id.
+		canMessage->payload.push_back(routeId & 0xFF);
+		canMessage->payload.push_back((routeId >> 8) & 0xFF);
+
+		byte routeDirection = 0; // 0 = Forward, 1 = Reverse
+		byte supplementaryInformation = 0;
+		canMessage->payload.push_back((routeDirection & 0x07) | (supplementaryInformation & 0x18) | 0xE0);
+
+		// Route Name, Text with length & control byte
+		wxString routeName = activeRoute->m_NameString;
+		canMessage->payload.push_back(routeName.size() + 2);
+		canMessage->payload.push_back(0x01); // First byte of Route Name indicates ASCII or Unicode encoding
+		for (auto it = routeName.begin(); it != routeName.end(); ++it) {
+			canMessage->payload.push_back(*it);
+		}
+
+		canMessage->payload.push_back(0xFF); // A reserved field
+
+		// Iterate through the waypoints
+		Plugin_WaypointList* waypointList = activeRoute->pWaypointList;
+		Plugin_WaypointList::iterator listIterator;
+		unsigned short wptId = 0; // No waypoint id in the current scheme of things
+		for (listIterator = waypointList->begin(); listIterator != waypointList->end(); ++listIterator) {
+			auto waypoint = *listIterator;
+
+			canMessage->payload.push_back(wptId & 0xFF);
+			canMessage->payload.push_back((wptId >> 8) & 0xFF);
+
+			wxString waypointName = waypoint->m_MarkName;
+			canMessage->payload.push_back(waypointName.size() + 2);
+			canMessage->payload.push_back(0x01);
+			for (auto it = waypointName.begin(); it != waypointName.end(); ++it) {
+				canMessage->payload.push_back(*it);
+			}
+
+			int latitude = waypoint->m_lat * 1e7;
+			canMessage->payload.push_back(latitude & 0xFF);
+			canMessage->payload.push_back((latitude >> 8) & 0xFF);
+			canMessage->payload.push_back((latitude >> 16) & 0xFF);
+			canMessage->payload.push_back((latitude >> 24) & 0xFF);
+
+			int longitude = waypoint->m_lon * 1e7;
+
+			canMessage->payload.push_back(longitude & 0xFF);
+			canMessage->payload.push_back((longitude >> 8) & 0xFF);
+			canMessage->payload.push_back((longitude >> 16) & 0xFF);
+			canMessage->payload.push_back((longitude >> 24) & 0xFF);
+
+			wptId += 1;
+		}
+
+		canMessage->header.destination = CONST_GLOBAL_ADDRESS;
+		canMessage->header.pgn = 129285;
+
+		return TRUE;
+	} // No Active Route, but shouldn't have arrived here anyway
+
+	return FALSE;
 }

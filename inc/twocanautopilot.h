@@ -115,14 +115,14 @@ public:
 	// Navico Autopilot Mode and Status (NAC-3 and AC12) PGN 65305
 	bool DecodeNAC3Status(const byte* payload, const int address, wxString* jsonResponse);
 
-	// Simrad Autopilot Alarsms (AC12) PGN 65380
+	// Simrad Autopilot Alarms (AC12) PGN 65380
 	bool DecodeAC12Autopilot(const byte* payload, wxString* jsonResponse);
 
 	// Nav Data, Make a decison whether to encode here or in TwoCan
-	void EncodePGN129284(void);
+	//void EncodePGN129284(void);
 
 	// Rudder/Steering Control. We actually don't encode or parse this...
-	void EncodePGN127237(void);
+	//void EncodePGN127237(void);
 
 	// Garmin Reactor
 	// BUG BUG To Do.

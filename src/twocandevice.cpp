@@ -52,12 +52,17 @@
 // 2.22 - 22/07/2024 - Add PGN 129799 Radio Frequency, Mode and Power
 // 2.23 - 22/07/2024 - Support Raymarine Axiom Log Files, Fix PGN 130323 (typo)
 // 2.24 - 05/02/2025 - Fix GetUniqueNumber for SocketCAN
-// 2.3 - 17/03/2025 - Cleanup Autopilot stuff
+// 2.3 - 17/03/2025 - Cleanup Autopilot stuff, Add Actisense EBL logging, Waypoint Export & Import
 // Outstanding Features: 
 // 1. Rewrite/Port Adapter drivers to C++
-//
+// 2. Refactor NMEA 2000 Decoding and change byte arrays to std::vector
 
 #include "twocandevice.h"
+
+// BUG BUG REMOVE
+#include <chrono>
+std::chrono::steady_clock::time_point chronoStart, chronoEnd;
+long long chronoDuration;
 
 TwoCanDevice::TwoCanDevice(wxEvtHandler *handler) : wxThread(wxTHREAD_JOINABLE) {
 	// Save a reference to our "parent", the plugin event handler so we can pass events to it
@@ -68,7 +73,7 @@ TwoCanDevice::TwoCanDevice(wxEvtHandler *handler) : wxThread(wxTHREAD_JOINABLE) 
 	// Note for Windows version we use a different mechanism, using Windows Events.
 	canQueue = new wxMessageQueue<std::vector<byte>>();
 #endif
-	
+
 	// FastMessage buffer is used to assemble the multiple frames of a fast message
 	MapInitialize();
 	
@@ -150,12 +155,23 @@ void TwoCanDevice::OnHeartbeat(wxEvent &event) {
 		wxLogMessage(_T("TwoCan Device, Error sending heartbeat: %d"), returnCode);
 	}
 	wxThread::Sleep(CONST_TEN_MILLIS);
+
+	// BUG BUG REMOVE TESTING Raymarine First Responder
+	//returnCode = SendUSCoastGuard();
+	//if (returnCode == TWOCAN_RESULT_SUCCESS) {
+	//	wxLogMessage(_T("TwoCan Device, Sent First Responder"));
+	//}
+	//else {
+	//	wxLogMessage(_T("TwoCan Device, Error sending First Responder: %d"), returnCode);
+	//}
+	//wxThread::Sleep(CONST_TEN_MILLIS);
+
 	// Iterate through the network map
 	int numberOfDevices = 0;
-	for (int i = 0; i < CONST_MAX_DEVICES; i++) {
+	for (int i = 0; i <= CONST_MAX_DEVICES; i++) {
 		// We have logged an address claim from a device and this device is not us
 		if ((networkMap[i].uniqueId > 0) && (i != networkAddress)) {
-			if (strlen(networkMap[i].productInformation.modelId) == 0) {
+			if (networkMap[i].productInformation.modelId.IsEmpty()) {
 				// No product info has been received yet for this device, so request it
 				returnCode = SendISORequest(i, 126996);
 				if (returnCode == TWOCAN_RESULT_SUCCESS) {
@@ -166,7 +182,7 @@ void TwoCanDevice::OnHeartbeat(wxEvent &event) {
 				}
 				wxThread::Sleep(CONST_TEN_MILLIS);
 			}
-			if (wxDateTime::Now() > (networkMap[i].timestamp + wxTimeSpan::Seconds(60))) {
+			if (wxDateTime::Now() > (networkMap[i].timestamp + wxTimeSpan::Minutes(2))) {
 			// If an entry is stale, send an address claim request.
 			// BUG BUG Perhaps add an extra field in which to store the devices' hearbeat interval, rather than comparing against 60'
 				returnCode = SendISORequest(i, 60928);
@@ -180,8 +196,8 @@ void TwoCanDevice::OnHeartbeat(wxEvent &event) {
 			}
 			numberOfDevices += 1;
 		}
-		else { // in case we've received a product info frame but have yet to observe an address claim
-			if ((strlen(networkMap[i].productInformation.modelId) > 0) && (i != networkAddress)) {
+		else { // In case we've received a product info frame but have yet to observe an address claim
+			if ((networkMap[i].productInformation.modelId.size() > 0) && (i != networkAddress)) {
 				// No address claim has been received for this device
 				returnCode = SendISORequest(i, 60928);
 				if (returnCode == TWOCAN_RESULT_SUCCESS) {
@@ -197,7 +213,7 @@ void TwoCanDevice::OnHeartbeat(wxEvent &event) {
 	}
 	
 	if (numberOfDevices <= 1) {
-		// No devices present on the network (yet)
+		// No other devices present on the network besides us (yet)
 		returnCode = SendISORequest(CONST_GLOBAL_ADDRESS, 60928);
 		if (returnCode == TWOCAN_RESULT_SUCCESS) {
 			wxLogMessage(_T("TwoCan Device, Sent ISO Request for 60928 to %d"), CONST_GLOBAL_ADDRESS);
@@ -210,18 +226,26 @@ void TwoCanDevice::OnHeartbeat(wxEvent &event) {
 	
 	// BUG BUG Should I delete stale entries ??
 	// BUG BUG should I use a map instead of an array with the uniqueID as the key ??
-	for (int i = 0; i < CONST_MAX_DEVICES - 1; i++) {
-		for (int j = i + 1; j < CONST_MAX_DEVICES; j++) {
+	for (int i = 0; i <= CONST_MAX_DEVICES; i++) {
+		for (int j = i + 1; j <= CONST_MAX_DEVICES; j++) {
 			if (networkMap[i].uniqueId == networkMap[j].uniqueId) {
-				// Remove whichever one has the stale entry
-				if (wxDateTime::Now() >(networkMap[i].timestamp + wxTimeSpan::Seconds(60))) {
+				// Remove whichever one has the stale entry (or both)
+				if (wxDateTime::Now() >(networkMap[i].timestamp + wxTimeSpan::Minutes(2))) {
 					networkMap[i].manufacturerId = 0;
 					networkMap[i].uniqueId = 0;
+					networkMap[i].productInformation.modelId.Clear();
+					networkMap[i].productInformation.modelVersion.Clear();
+					networkMap[i].productInformation.serialNumber.Clear();
+					networkMap[i].productInformation.softwareVersion.Clear();
 				}
-				if (wxDateTime::Now() >(networkMap[j].timestamp + wxTimeSpan::Seconds(60))) {
+				if (wxDateTime::Now() >(networkMap[j].timestamp + wxTimeSpan::Minutes(2))) {
 					// remove the duplicated but stale entry
 					networkMap[j].manufacturerId = 0;
 					networkMap[j].uniqueId = 0;
+					networkMap[j].productInformation.modelId.Clear();
+					networkMap[j].productInformation.modelVersion.Clear();
+					networkMap[j].productInformation.serialNumber.Clear();
+					networkMap[j].productInformation.softwareVersion.Clear();
 				}
 			}
 		}
@@ -690,12 +714,16 @@ int TwoCanDevice::ReadWindowsDriver() {
 		DWORD eventResult;
 		DWORD mutexResult;
 
-		while (!TestDestroy())
-		{
+		while (!TestDestroy()) {
+
 			// Wait for a valid CAN Frame to be forwarded by the driver
-			eventResult = WaitForSingleObject(eventHandle, 200);
+			eventResult = WaitForSingleObject(eventHandle, waitDuration);
 
 			if (eventResult == WAIT_OBJECT_0) {
+				// BUG BUG REMOVE Measure the wait time
+				//OutputDebugString(L"Signalled\n");
+				chronoStart = std::chrono::high_resolution_clock::now();
+
 				// Signaled that a valid CAN Frame has been received
 
 				// Wait for a lock on the CAN Frame buffer, so we can process it
@@ -703,6 +731,8 @@ int TwoCanDevice::ReadWindowsDriver() {
 				mutexResult = WaitForSingleObject(mutexHandle, 200);
 
 				if (mutexResult == WAIT_OBJECT_0) {
+
+					//OutputDebugString(L"Waiting\n");
 
 					CanHeader header;
 					TwoCanUtils::DecodeCanHeader(canFrame, &header);
@@ -714,25 +744,28 @@ int TwoCanDevice::ReadWindowsDriver() {
 						LogReceivedFrames(&header, canFrame);
 					}
 					
-					AssembleFastMessage(header, payload);
-					
 					// Release the CAN Frame buffer
 					if (!ReleaseMutex(mutexHandle)) {
 						// BUG BUG Log error
 						wxLogError(_T("TwoCan Device, Error releasing mutex: %d"), GetLastError());
 					}
+					//OutputDebugString(L"Assembling\n");
+					AssembleFastMessage(header, payload);
+					//OutputDebugString(L"Assembled\n");
 				}
 
 				else {
-
 					// BUG BUG Log error
 					// An unexpected mutex return code, timeout or abandoned ??
 					wxLogError(_T("TwoCan Device, Unexpected Mutex result: %d"), mutexResult);
 				}
 
+				// Reset the FrameReceived event
+				ResetEvent(eventHandle);
 			}
-			// Reset the FrameReceived event
-			ResetEvent(eventHandle);
+			else {
+				// BUG BUG Frame Received Event Timed Out, Abandoned or Error
+			}
 
 		} // end while TestDestroy
 
@@ -860,14 +893,13 @@ void TwoCanDevice::RaiseEvent(wxString sentence) {
 // 130850 - Manufacturer Proprietary Fast Message (Navico NAC3 Autopilot)
 
 // Checks whether a frame is a single frame message or multiframe Fast Packet message
-bool TwoCanDevice::IsFastMessage(const CanHeader header) {
+bool TwoCanDevice::IsFastMessage(const unsigned int &pgn) {
 	static const std::vector<unsigned int>nmeaFastMessages = { 65240, 126208, 126464, 126996, 
 		126998, 127233, 127237, 127489, 127496, 127506, 128275, 129029, 129038,
 		129039, 129040, 129041, 129284, 129285, 129540, 129793, 129794, 129795,
 		129797, 129798, 129799, 129801, 129802, 129808, 129809, 129810, 130065,
-		130074, 130323,	130577, 130820, 130822, 130824, 130850 };
-
-	auto p = std::find(nmeaFastMessages.begin(), nmeaFastMessages.end(), header.pgn);
+		130074, 130323, 130577, 130820, 130822, 130824, 130850 };
+	auto p = std::find(nmeaFastMessages.begin(), nmeaFastMessages.end(), pgn);
 	if (p != nmeaFastMessages.end()) {
 			return TRUE;
 	}
@@ -878,7 +910,7 @@ bool TwoCanDevice::IsFastMessage(const CanHeader header) {
 // Assemble the sequence of frames into a multi-frame Fast Message
 void TwoCanDevice::AssembleFastMessage(const CanHeader header, const byte *payload) {
 
-	if (IsFastMessage(header) == TRUE) {
+	if (IsFastMessage(header.pgn)) {
 		int position;
 		position = MapFindMatchingEntry(header, payload[0]);
 		// No existing fast message 
@@ -959,7 +991,7 @@ void TwoCanDevice::MapInsertEntry(const CanHeader header, const byte *data, cons
 
 	// Ensure that this is indeed the first frame of a fast message
 	if ((data[0] & 0x1F) == 0) {
-		int totalDataLength; // will also include padding as we memcpy all of the frame, because I'm lazy
+		int totalDataLength; // will also include padding as we memcpy all of the data (excluding the SID), because I'm lazy
 		totalDataLength = (unsigned int)data[1];
 		totalDataLength += 7 - ((totalDataLength - 6) % 7);
 
@@ -992,6 +1024,7 @@ void TwoCanDevice::MapInsertEntry(const CanHeader header, const byte *data, cons
 // data[0] Sequence Identifier (sid)
 // data[1..7] 7 data bytes
 int TwoCanDevice::MapAppendEntry(const CanHeader header, const byte *data, const int position) {
+
 	// Check that this is the next message in the sequence
 	if ((fastMessages[position].sid + 1) == data[0]) { 
 		memcpy(&fastMessages[position].data[fastMessages[position].cursor], &data[1], 7);
@@ -1039,6 +1072,9 @@ int TwoCanDevice::MapAppendEntry(const CanHeader header, const byte *data, const
 		return TRUE;
 	}
 	else {
+
+		// BUG BUG REMOVE
+		OutputDebugString(wxString::Format("Dropped Message: %d, %02X\n", header.pgn, data[0]));
 		// This is not the next frame in the sequence and not a start frame
 		// We've dropped an intermedite frame, so free the slot and do no further processing
 		free(fastMessages[position].data);
@@ -1058,7 +1094,6 @@ int TwoCanDevice::MapAppendEntry(const CanHeader header, const byte *data, const
 			droppedFrames = 0;
 		}
 		return FALSE;
-
 	}
 }
 
@@ -1190,8 +1225,10 @@ void TwoCanDevice::LogReceivedFrames(const CanHeader *header, const byte *frame)
 
 // Big switch statement to parse received NMEA 2000 messages
 void TwoCanDevice::ParseMessage(const CanHeader header, const byte *payload) {
-	std::vector<wxString> nmeaSentences;
+	nmeaSentences.clear();
 	bool result = FALSE;
+
+	//OutputDebugString(L"Parsing\n");
 
 	// If we receive a frame from a device, then by definition it is still alive!
 	networkMap[header.source].timestamp = wxDateTime::Now();
@@ -1200,6 +1237,7 @@ void TwoCanDevice::ParseMessage(const CanHeader header, const byte *payload) {
 		
 	case 59392: // ISO Ack
 		// No need for us to do anything as we don't send any requests (yet)!
+		DecodePGN59392(payload);
 		// No NMEA 0183 sentences to pass onto OpenCPN
 		result = FALSE;
 		break;
@@ -1226,7 +1264,7 @@ void TwoCanDevice::ParseMessage(const CanHeader header, const byte *payload) {
 			case 126464: // Supported PGN
 				if ((header.destination == networkAddress) || (header.destination == CONST_GLOBAL_ADDRESS)) {
 					int returnCode;
-					returnCode = SendSupportedPGN();
+					returnCode = SendSupportedPGN(header.source);
 					if (returnCode != TWOCAN_RESULT_SUCCESS) {
 						wxLogMessage("TwoCan Device, Error Sending Supported PGN: %d", returnCode);
 					}
@@ -1268,11 +1306,13 @@ void TwoCanDevice::ParseMessage(const CanHeader header, const byte *payload) {
 		break;
 		
 	case 60928: // ISO Address Claim
+		deviceInformation = {};
 		DecodePGN60928(payload, &deviceInformation);
 		// if another device is not claiming our address, just log it
 		if (header.source != networkAddress) {
 			
 			// Add the source address so that we can  construct a "map" of the NMEA2000 network
+			
 			deviceInformation.networkAddress = header.source;
 			
 			// BUG BUG Extraneous Noise Remove for production
@@ -1300,7 +1340,10 @@ void TwoCanDevice::ParseMessage(const CanHeader header, const byte *payload) {
 				networkMap[header.source].manufacturerId = deviceInformation.manufacturerId;
 				networkMap[header.source].uniqueId = deviceInformation.uniqueId;
 				networkMap[header.source].timestamp = wxDateTime::Now();
-				networkMap[header.source].productInformation = {}; // I think this should initialize the product information struct;
+				networkMap[header.source].productInformation.modelId.Clear();
+				networkMap[header.source].productInformation.modelVersion.Clear();
+				networkMap[header.source].productInformation.serialNumber.Clear();
+				networkMap[header.source].productInformation.softwareVersion.Clear();
 			}
 		}
 		else {
@@ -1319,7 +1362,7 @@ void TwoCanDevice::ParseMessage(const CanHeader header, const byte *payload) {
 			// Our uniqueId is larger so increment our network address and see if we can claim the new address
 			else if (deviceName > deviceInformation.deviceName) {
 				if (networkAddress + 1 <= CONST_MAX_DEVICES) {
-				networkAddress += 1;
+					networkAddress += 1;
 					int returnCode;
 					returnCode = SendAddressClaim(networkAddress);
 					if (returnCode == TWOCAN_RESULT_SUCCESS) {
@@ -1330,7 +1373,7 @@ void TwoCanDevice::ParseMessage(const CanHeader header, const byte *payload) {
 					}
 				}
 				else {
-					// BUG BUG More than 253 devices on the network, we send an unable to claim address frame (source address = 254)
+					// BUG BUG More than 251 devices on the network, we send an unable to claim address frame (source address = 254)
 					// Chuckles to self. What a nice DOS attack vector! Kick everyone else off the network!
 					// I guess NMEA never thought anyone would hack a boat! What were they (not) thinking!
 					wxLogError(_T("TwoCan Device, Unable to claim address, more than %d devices"), CONST_MAX_DEVICES);
@@ -1356,7 +1399,7 @@ void TwoCanDevice::ParseMessage(const CanHeader header, const byte *payload) {
 		// If we are being commanded to use a specific address
 		// BUG BUG Not sure if an ISO Commanded Address frame is broadcast or if header.destination == networkAddress
 		if (deviceInformation.uniqueId == uniqueId) {
-			if (deviceInformation.networkAddress < CONST_MAX_DEVICES) {
+			if (deviceInformation.networkAddress <= CONST_MAX_DEVICES) {
 			// Update our network address to the commanded address and send an address claim
 			networkAddress = deviceInformation.networkAddress;
 			int returnCode;
@@ -1402,9 +1445,9 @@ void TwoCanDevice::ParseMessage(const CanHeader header, const byte *payload) {
 		result = DecodePGN65380(payload);
 		break;
 
-	case 126208: // NMEA Group Function
+	case 126208: // NMEA Group Function - Only using for playing with Raymarine
 		if (header.source != networkAddress) {
-			result = DecodePGN126208(payload);
+			//result = DecodePGN126208(payload);
 		}
 		break;
 
@@ -1414,15 +1457,13 @@ void TwoCanDevice::ParseMessage(const CanHeader header, const byte *payload) {
 		}
 		break;
 		
-	case 126993: // Heartbeat
+	case 126993: // Heartbeat, Why am I decdoding this ??
 		DecodePGN126993(header.source, payload);
-		// Update the matching entry in the network map
-		// BUG BUG what happens if we are yet to have populated this entry with the device details ?? Probably nothing...
-		networkMap[header.source].timestamp = wxDateTime::Now();
 		result = FALSE;
 		break;
 		
 	case 126996: // Product Information
+		productInformation = {};
 		DecodePGN126996(payload, &productInformation);
 		
 		// BUG BUG Extraneous Noise
@@ -1438,6 +1479,16 @@ void TwoCanDevice::ParseMessage(const CanHeader header, const byte *payload) {
 		wxLogMessage(_T("TwoCan Node, Software Version: %s"), productInformation.softwareVersion);
 		wxLogMessage(_T("TwoCan Node, Serial Number: %s"), productInformation.serialNumber);
 #endif
+		// BUG BUG REMOVE
+		OutputDebugString(wxString::Format("TwoCan Node, Network Address %d", header.source));
+		OutputDebugString(wxString::Format("TwoCan Node, DB Ver: %d", productInformation.dataBaseVersion));
+		OutputDebugString(wxString::Format("TwoCan Node, Product Code: %d", productInformation.productCode));
+		OutputDebugString(wxString::Format("TwoCan Node, Cert Level: %d", productInformation.certificationLevel));
+		OutputDebugString(wxString::Format("TwoCan Node, Load Level: %d", productInformation.loadEquivalency));
+		OutputDebugString(wxString::Format("TwoCan Node, Model ID: %s", productInformation.modelId));
+		OutputDebugString(wxString::Format("TwoCan Node, Model Version: %s", productInformation.modelVersion));
+		OutputDebugString(wxString::Format("TwoCan Node, Software Version: %s", productInformation.softwareVersion));
+		OutputDebugString(wxString::Format("TwoCan Node, Serial Number: %s", productInformation.serialNumber));
 		
 		// Maintain the map of the NMEA 2000 network.
 		networkMap[header.source].productInformation = productInformation;
@@ -1447,9 +1498,9 @@ void TwoCanDevice::ParseMessage(const CanHeader header, const byte *payload) {
 		result = FALSE;
 		break;
 
-	case 126998: // NMEA Configuration Information
+	case 126998: // NMEA Configuration Information. Used to identify Fusion Media Players
 		result = DecodePGN126998(payload);
-		// No messages to pass onto OpenCPN
+		// No NMEA 0183 sentences to pass onto OpenCPN
 		result = FALSE;
 		break;
 
@@ -1692,6 +1743,9 @@ void TwoCanDevice::ParseMessage(const CanHeader header, const byte *payload) {
 		break;
 
 	case 130074: // Route & Waypoint service - Waypoint List
+		// BUG BUG REMOVE
+		OutputDebugString(L"Waypoint PGN");
+
 		if (enableWaypoint == TRUE) {
 			result = DecodePGN130074(payload, &nmeaSentences);
 		}
@@ -1735,12 +1789,20 @@ void TwoCanDevice::ParseMessage(const CanHeader header, const byte *payload) {
 
 	case 130820: // Manufacturer Proprietary Fast Frame - only interested for Fusion Media Player integration
 		if (enableMusic) {
+
+			OutputDebugString(L"130820\n");
 			result = DecodePGN130820(payload, &nmeaSentences);
+
+			chronoEnd = std::chrono::high_resolution_clock::now();
+			chronoDuration = std::chrono::duration_cast<std::chrono::milliseconds>(chronoEnd - chronoStart).count();
+			
+			//OutputDebugString(wxString::Format("Fusion Media: %d\n", chronoDuration));
+
 		}
 		break;
 
 	case 130850: // Manufacturer Proprietary Fast Frame - only interested for Navico NAC-3 Autopilot integration
-		if ((autopilotModel != AUTOPILOT_MODEL::NONE) && (header.source != networkAddress)) {
+		if (autopilotModel != AUTOPILOT_MODEL::NONE) {
 			result = DecodePGN130850(payload, &nmeaSentences);
 		}
 		break;
@@ -1752,11 +1814,30 @@ void TwoCanDevice::ParseMessage(const CanHeader header, const byte *payload) {
 		break;
 	}
 	// Send each NMEA 0183 Sentence to OpenCPN
-	if (result == TRUE) {
+	if ((result == TRUE) && (nmeaSentences.size() > 0)) {
 		for (std::vector<wxString>::iterator it = nmeaSentences.begin(); it != nmeaSentences.end(); ++it) {
 			SendNMEASentence(*it);
 		}
 	}
+}
+
+// Decode PGN 59392 ISO Acknowledgement
+int TwoCanDevice::DecodePGN59392(const byte* payload) {
+	if (payload != NULL) {
+		
+		byte acknowledgement;
+		acknowledgement = payload[0];
+		
+		byte command;
+		command = payload[1];
+
+		unsigned int reserved;
+		reserved = payload[2] | (payload[3] << 8) | (payload[4] << 16);
+
+		unsigned int pgn; // The PGN for which we are receiving a NACK.
+		pgn = payload[5] | (payload[6] << 8) | (payload[7] << 16);
+	}
+	return FALSE;
 }
 
 // Decode PGN 59904 ISO Request
@@ -1859,40 +1940,6 @@ int TwoCanDevice::DecodePGN65240(const byte *payload, DeviceInformation *deviceI
 	}
 }
 
-// Decode PGN 65280 Manufacturer Proprietary
-bool TwoCanDevice::DecodePGN65280(const byte *payload) {
-	if (payload != nullptr) {
-
-		unsigned int manufacturerId;
-		manufacturerId = payload[0] | ((payload[1] & 0x07) << 8);
-
-		byte industryCode;
-		industryCode = (payload[1] & 0xE0) >> 5;
-		
-		switch (manufacturerId) {
-			case 1851: // Raymarine
-			break;
-			case 1855: // Furuno
-			break;
-			case 229: // Garmin
-			break;
-			case 275: // Navico
-			break;
-			case 382: // B&G
-			break;
-			case 419: // Fusion
-			break;
-			case 1857: // Simrad
-			break;
-		}
-
-		return FALSE;  // Nothing to return
-	}
-	else {
-		return FALSE;
-	}
-}
-
 // Decode PGN65305 Manufacturer Proprietary - Navico Autopilot Status
 bool TwoCanDevice::DecodePGN65305(const byte* payload, const int address) {
 	if (payload != nullptr) {
@@ -1915,7 +1962,6 @@ bool TwoCanDevice::DecodePGN65305(const byte* payload, const int address) {
 			case 419: // Fusion
 			break;
 			case 1857: //Simrad
-			{
 				if (autopilotModel != AUTOPILOT_MODEL::NONE) {
 					wxString jsonResponse;
 					if (twoCanAutopilot->DecodeNAC3Status(payload, address, &jsonResponse)) {
@@ -1924,7 +1970,6 @@ bool TwoCanDevice::DecodePGN65305(const byte* payload, const int address) {
 						}
 					}
 				}
-			}
 			break;
 		}
 
@@ -2508,46 +2553,47 @@ bool TwoCanDevice::DecodePGN126993(const int source, const byte *payload) {
 
 // Decode PGN 126996 NMEA Product Information
 int TwoCanDevice::DecodePGN126996(const byte *payload, ProductInformation *productInformation) {
-	if ((payload != NULL) && (productInformation != NULL)) {
+	if (payload != NULL) {
 
 		// Should divide by 100 to get the correct displayable version
 		productInformation->dataBaseVersion = payload[0] | (payload[1] << 8);
 
 		productInformation->productCode = payload[2] | (payload[3] << 8);
 
-		// Each of the following strings are up to 32 bytes long, and NOT NULL terminated.
+		// Each of the following are fixed length 32 byte strings and NOT NULL terminated.
 
 		// Model ID Bytes [4] - [35]
-		memset(&productInformation->modelId[0], '\0' ,32);
-		for (int j = 0; j < 31; j++) {
-			if (isprint(payload[4 + j])) {
-				productInformation->modelId[j] = payload[4 + j];
+		for (size_t j = 0; j < 31; j++) {
+			if (isascii(payload[4 + j])) {
+				productInformation->modelId.append(1, (char)payload[4 + j]);
 			}
+
 		}
+		productInformation->modelId.append(1, '\0');
 
 		// Software Version Bytes [36] - [67]
-		memset(&productInformation->softwareVersion[0], '\0', 32);
-		for (int j = 0; j < 31; j++) {
-			if (isprint(payload[36 + j])) {
-				productInformation->softwareVersion[j] = payload[36 + j];
+		for (size_t j = 0; j < 31; j++) {
+			if (isascii(payload[36 + j])) {
+				productInformation->softwareVersion.append(1, (char)payload[36 + j]);
 			}
 		}
+		productInformation->softwareVersion.append(1, '\0');
 
 		// Model Version Bytes [68] - [99]
-		memset(&productInformation->modelVersion[0], '\0', 32);
-		for (int j = 0; j < 31; j++) {
-			if (isprint(payload[68 + j])) {
-				productInformation->modelVersion[j] = payload[68 + j];
+		for (size_t j = 0; j < 31; j++) {
+			if (isascii(payload[68 + j])) {
+				productInformation->modelVersion.append(1, (char)payload[68 + j]);
 			}
 		}
+		productInformation->modelVersion.append(1, '\0');
 
 		// Serial Number Bytes [100] - [131]
-		memset(&productInformation->serialNumber[0], '\0', 32);
-		for (int j = 0; j < 31; j++) {
-			if (isprint(payload[100 + j])) {
-				productInformation->serialNumber[j] = payload[100 + j];
+		for (size_t j = 0; j < 31; j++) {
+			if (isascii(payload[100 + j])) {
+				productInformation->serialNumber.append(1, (char)payload[100 + j]);
 			}
 		}
+		productInformation->serialNumber.append(1, '\0');
 
 		productInformation->certificationLevel = payload[132];
 		productInformation->loadEquivalency = payload[133];
@@ -2711,44 +2757,10 @@ bool TwoCanDevice::DecodePGN127233(const byte *payload, std::vector<wxString> *n
 
 		return TRUE;
 	}
-	else {
-		return FALSE;
-	}
+	return FALSE;
 }
 
-
-// Decode PGN 127237 NMEA Heading/Track Control
-// $--APB,A,A,x.x,a,N,A,A,x.x,a,c--c,x.x,a,x.x,a*hh<CR><LF>
-// 
-
-//Status A OK, V reliable fix is not available
-
-//Status V = Loran-C Cycle Lock warning flag A = OK or not used
-
-//Cross Track Error Magnitude
-
-//Direction to steer, L or R
-
-//Cross Track Units, N = Nautical Miles
-
-//Status A = Arrival Circle Entered
-
-//Status A = Perpendicular passed at waypoint
-
-//Bearing origin to destination
-
-//M = Magnetic, T = True
-
-//Destination Waypoint ID
-
-//Bearing, present position to Destination
-
-//M = Magnetic, T = True
-
-//Heading to steer to destination waypoint
-
-//M = Magnetic, T = True
-
+// Decode PGN 127237 Heading and Track Control. Doesn't really match to anything useful
 bool TwoCanDevice::DecodePGN127237(const byte *payload, std::vector<wxString> *nmeaSentences) {
 	if (payload != NULL) {
 
@@ -2756,14 +2768,14 @@ bool TwoCanDevice::DecodePGN127237(const byte *payload, std::vector<wxString> *n
 		rudderLimitExceeded = (payload[0] & 0xC0) >> 6;
 
 		byte offHeadingLimitExceeded; // 0 - No, 1 - Yes, 2 - Error, 3 - Unavailable
-		offHeadingLimitExceeded = (payload[0] & 0x30) >> 4; 
-        
+		offHeadingLimitExceeded = (payload[0] & 0x30) >> 4;
+
 		byte offTrackLimitExceeded;
 		offTrackLimitExceeded = (payload[0] & 0x0C) >> 2;
-        
+
 		byte overRide;
 		overRide = payload[0] & 0x03;
-		
+
 		byte steeringMode;
 		steeringMode = (payload[1] & 0xE0) >> 5;
 		// 0 - Main Steering
@@ -2772,34 +2784,34 @@ bool TwoCanDevice::DecodePGN127237(const byte *payload, std::vector<wxString> *n
 		// 3 - Heading Control Standalone
 		// 4 - Heading Control
 		// 5 - Track Control
-		
+
 		byte turnMode;
 		turnMode = (payload[1] & 0x1C) >> 2;
-        // 0 - Rudder Limit controlled
-        // 1 - turn rate controlled
-        // 2 - radius controlled
-		
+		// 0 - Rudder Limit controlled
+		// 1 - turn rate controlled
+		// 2 - radius controlled
+
 		byte headingReference;
 		headingReference = payload[1] & 0x03;
 		// 0 - True
 		// 1 - Magnetic
 		// 2 - Error
 		// 3 - Null
-		
+
 		byte reserved;
 		reserved = (payload[2] & 0xF8) >> 3;
-          
+
 		byte commandedRudderDirection;
 		commandedRudderDirection = payload[2] & 0x03;
-        // 0 - No Order
+		// 0 - No Order
 		// 1 - Move to starboard
 		// 2 - Move to port
 		short commandedRudderAngle; //0.0001 radians
 		commandedRudderAngle = payload[3] | (payload[4] << 8);
-		
+
 		unsigned short headingToSteer; //0.0001 radians
 		headingToSteer = payload[5] | (payload[6] << 8);
-        
+
 		unsigned short track; //0.0001 radians
 		track = payload[7] | (payload[8] << 8);
 
@@ -2808,25 +2820,21 @@ bool TwoCanDevice::DecodePGN127237(const byte *payload, std::vector<wxString> *n
 
 		unsigned short offHeadingLimit; // 0.0001 radians
 		offHeadingLimit = payload[11] | (payload[12] << 8);
-		  
+
 		short radiusOfTurn; // 0.0001 radians
 		radiusOfTurn = payload[13] | (payload[14] << 8);
-		  
+
 		short rateOfTurn; // 3.125e-05
-		rateOfTurn = payload[15] | (payload[16] << 8); 
+		rateOfTurn = payload[15] | (payload[16] << 8);
 
-        short offTrackLimit; //in metres (or is it 0.01 m)??
-		offTrackLimit = payload[17] | (payload[18] << 8); 
-		
+		short offTrackLimit; //in metres (or is it 0.01 m)??
+		offTrackLimit = payload[17] | (payload[18] << 8);
+
 		unsigned short vesselHeading; // 0.0001 radians
-		vesselHeading = payload[19] | (payload[20] << 8); 
-
-		nmeaSentences->push_back(wxString::Format("$IIAPB,A,A,%0.2f,%c,N,,,%02f,%c ", \
-		 fabs(CONVERT_METRES_NAUTICAL_MILES * offTrackLimit),offTrackLimit < 0? 'L':'R', \
-		 RADIANS_TO_DEGREES((float)headingToSteer / 10000), \
-		 headingReference == 0 ? 'T' : headingReference == 1 ? 'M' : char(0) ));
+		vesselHeading = payload[19] | (payload[20] << 8);
 	}
-	return TRUE;
+	// Nothing to return
+	return FALSE;
 }
 
 // Decode PGN 127245 NMEA Rudder
@@ -2848,7 +2856,7 @@ bool TwoCanDevice::DecodePGN127245(const byte *payload, std::vector<wxString> *n
 
 		if (TwoCanUtils::IsDataValid(position)) {
 			// Main (or Starboard Rudder
-			if ((instance == 0) || (instance == UCHAR_MAX)) { 
+			if ((instance == 0) || (instance == UCHAR_MAX)) {
 
 				if ((autopilotModel != AUTOPILOT_MODEL::NONE) && (twoCanAutopilot != nullptr)) {
 					wxString jsonResponse;
@@ -2863,15 +2871,9 @@ bool TwoCanDevice::DecodePGN127245(const byte *payload, std::vector<wxString> *n
 				nmeaSentences->push_back(wxString::Format("$IIRSA,0.0,V,%.2f,A", RADIANS_TO_DEGREES((float)position / 10000)));
 				return TRUE;
 			}
-			return FALSE;
-		}
-		else {
-			return FALSE;
 		}
 	}
-	else {
-		return FALSE;
-	}
+	return FALSE;
 }
 
 // Decode PGN 127250 NMEA Vessel Heading
@@ -2980,13 +2982,8 @@ bool TwoCanDevice::DecodePGN127251(const byte *payload, std::vector<wxString> *n
 			nmeaSentences->push_back(wxString::Format("$IIROT,%.2f,A", RADIANS_TO_DEGREES((float)rateOfTurn * 3.125e-8 * 60)));
 			return TRUE;
 		}
-		else {
-			return FALSE;
-		}
 	}
-	else {
-		return FALSE;
-	}
+	return FALSE;
 }
 
 // Decode PGN 127257 NMEA Attitude
@@ -3036,15 +3033,9 @@ bool TwoCanDevice::DecodePGN127257(const byte *payload, std::vector<wxString> *n
 			nmeaSentences->push_back(xdrString);
 			return TRUE;
 		}
-		else {
-			return FALSE;
-		}
 	}
-	else {
-		return FALSE;
-	}
+	return FALSE;
 }
-
 
 // Decode PGN 127258 NMEA Magnetic Variation
 bool TwoCanDevice::DecodePGN127258(const byte *payload, std::vector<wxString> *nmeaSentences) {
@@ -3069,11 +3060,8 @@ bool TwoCanDevice::DecodePGN127258(const byte *payload, std::vector<wxString> *n
 
 		// BUG BUG Needs to be added to other sentences such as HDG and RMC conversions
 		// As there is no direct NMEA 0183 sentence just for variation
-		return FALSE;
 	}
-	else {
-		return FALSE;
-	}
+	return FALSE;
 }
 
 // Decode PGN 127488 NMEA Engine Parameters, Rapid Update
@@ -3128,13 +3116,8 @@ bool TwoCanDevice::DecodePGN127488(const byte *payload, std::vector<wxString> *n
 			*/
 			return TRUE;
 		}
-		else {
-			return FALSE;
-		}
 	}
-	else {
-		return FALSE;
-	}
+	return FALSE;
 }
 
 // Decode PGN 127489 NMEA Engine Parameters, Dynamic
@@ -3230,13 +3213,8 @@ bool TwoCanDevice::DecodePGN127489(const byte *payload, std::vector<wxString> *n
 			
 			return TRUE;
 		}
-		else {
-			return FALSE;
-		}
 	}
-	else {
-		return FALSE;
-	}
+	return FALSE;
 }
 
 // Decode PGN 127505 NMEA Fluid Levels
@@ -3275,16 +3253,14 @@ bool TwoCanDevice::DecodePGN127505(const byte *payload, std::vector<wxString> *n
 				case TANK_BLACKWATER:
 					nmeaSentences->push_back(wxString::Format("$IIXDR,V,%.2f,P,BlackWater#%1d", (float)tankLevel / QUARTER_PERCENT, instance));
 					break;
+				default: // A Invalid tank ??
+					return FALSE;
+					break;
 			}
 			return TRUE;
 		}
-		else {
-			return FALSE;
-		}
 	}
-	else {
-		return FALSE;
-	}
+	return FALSE;
 }
 
 // Decode PGN 127508 NMEA Battery Status
@@ -3314,15 +3290,9 @@ bool TwoCanDevice::DecodePGN127508(const byte *payload, std::vector<wxString> *n
 				(float)(batteryTemperature * 0.01f) - CONST_KELVIN, batteryInstance));			
 			return TRUE;
 		}
-		else {
-			return FALSE;
-		}
 	}
-	else {
-			return FALSE;
-	}
+	return FALSE;
 }
-
 
 
 // Decode PGN 128259 NMEA Speed & Heading
@@ -3352,13 +3322,8 @@ bool TwoCanDevice::DecodePGN128259(const byte *payload, std::vector<wxString> *n
 				(float)speedWaterReferenced * CONVERT_MS_KMH / 100));
 			return TRUE;
 		}
-		else {
-			return FALSE;
-		}
 	}
-	else {
-		return FALSE;
-	}
+	return FALSE;
 }
 
 // Decode PGN 128267 NMEA Depth
@@ -3380,7 +3345,7 @@ bool TwoCanDevice::DecodePGN128267(const byte *payload, std::vector<wxString> *n
 		maxRange = payload[7];
 
 		if (TwoCanUtils::IsDataValid(depth)) {
-			
+
 			// OpenCPN Dashboard now accepts NMEA 183 DPT sentences. (at least noticed in 5.6.x) 
 			wxString depthSentence;
 
@@ -3391,23 +3356,18 @@ bool TwoCanDevice::DecodePGN128267(const byte *payload, std::vector<wxString> *n
 			else {
 				depthSentence.Append(",");
 			}
-			
+
 			nmeaSentences->push_back(depthSentence);
-			
+
 			// Deprecated
 			// OpenCPN Dashboard only accepts DBT sentence
 			//nmeaSentences->push_back(wxString::Format("$IIDBT,%.2f,f,%.2f,M,%.2f,F", CONVERT_METRES_FEET * (double)depth / 100, \
 			//	(double)depth / 100, CONVERT_METRES_FATHOMS * (double)depth / 100));
-			
+
 			return TRUE;
 		}
-		else {
-			return FALSE;
-		}
 	}
-	else {
-		return FALSE;
-	}
+	return FALSE;
 }
 
 // Decode PGN 128275 NMEA Distance Log
@@ -3451,16 +3411,9 @@ bool TwoCanDevice::DecodePGN128275(const byte *payload, std::vector<wxString> *n
 				nmeaSentences->push_back(wxString::Format("$IIVLW,,,,,%.2f,N,,N", CONVERT_METRES_NAUTICAL_MILES * tripDistance));
 				return TRUE;
 			}
-			else {
-				return FALSE;
-			}
-			
 		}
-					
 	}
-	else {
-		return FALSE;
-	}
+	return FALSE;
 }
 
 // Decode PGN 129025 NMEA Position Rapid Update
@@ -3500,13 +3453,8 @@ bool TwoCanDevice::DecodePGN129025(const byte *payload, std::vector<wxString> *n
 				abs(longitudeDegrees), fabs(longitudeMinutes), longitude >= 0 ? 'E' : 'W', tm.Format("%H%M%S.00", wxDateTime::UTC).ToAscii(), gpsMode, ((gpsMode == 'A') || (gpsMode == 'D')) ? 'A' : 'V'));
 			return TRUE;
 		}
-		else {
-			return FALSE;
-		}
 	}
-	else {
-		return FALSE;
-	}
+	return FALSE;
 }
 
 // Decode PGN 129026 NMEA COG SOG Rapid Update
@@ -3552,9 +3500,6 @@ bool TwoCanDevice::DecodePGN129026(const byte *payload, std::vector<wxString> *n
 					(float)speedOverGround * CONVERT_MS_KNOTS / 100, (float)speedOverGround * CONVERT_MS_KMH / 100, GPS_MODE_AUTONOMOUS));
 					return TRUE;
 				}
-				else {
-					return FALSE;
-				}
 				
 			}
 			
@@ -3578,21 +3523,12 @@ bool TwoCanDevice::DecodePGN129026(const byte *payload, std::vector<wxString> *n
 					(float)speedOverGround * CONVERT_MS_KNOTS / 100, (float)speedOverGround * CONVERT_MS_KMH / 100, GPS_MODE_AUTONOMOUS));
 					return TRUE;
 				}
-				else {
-					return FALSE;
-				}
 				
 			}
 			
-			
-		}
-		else {
-			return FALSE;
 		}
 	}
-	else {
-		return FALSE;
-	}	
+	return FALSE;
 }
 
 // Decode PGN 129029 NMEA GNSS Position
@@ -3707,7 +3643,7 @@ bool TwoCanDevice::DecodePGN129029(const byte *payload, std::vector<wxString> *n
 					}
 					// The current source has a greater HDOP than the alternative
 					else if (preferredGPS.hdop > hDOP) {
-						// And has more than ten successive better hdop values, failover
+						// And has more than ten greater hdop values than the alternative, failover
 						if (preferredGPS.hdopRetry > 10) {
 							preferredGPS.hdopRetry = 0;
 							preferredGPS.sourceAddress = address;
@@ -3755,13 +3691,8 @@ bool TwoCanDevice::DecodePGN129029(const byte *payload, std::vector<wxString> *n
 			//	((referenceStations != 0xFF) && (referenceStations > 0)) ? referenceStationID : "");
 			//
 		}
-		else {
-			return FALSE;
-		}
 	}
-	else {
-		return FALSE;
-	}
+	return FALSE;
 }
 
 // Decode PGN 129033 NMEA Date & Time
@@ -3788,13 +3719,8 @@ bool TwoCanDevice::DecodePGN129033(const byte *payload, std::vector<wxString> *n
 			nmeaSentences->push_back(wxString::Format("$IIZDA,%s,%d,%d", epoch.Format("%H%M%S,%d,%m,%Y"), (int)localOffset / 60, localOffset % 60));
 			return TRUE;
 		}
-		else {
-			return FALSE;
-		}
 	}
-	else {
-		return FALSE;
-	}
+	return FALSE;
 }
 
 // Template for NMEA183 AIS VDM messages
@@ -3930,10 +3856,7 @@ bool TwoCanDevice::DecodePGN129038(const byte *payload, std::vector<wxString> *n
 
 		return TRUE;
 	}
-
-	else {
-		return FALSE;
-	}
+	return FALSE;
 }
 
 // Decode PGN 129039 NMEA AIS Class B Position Report
@@ -4047,10 +3970,7 @@ bool TwoCanDevice::DecodePGN129039(const byte *payload, std::vector<wxString> *n
 		
 		return TRUE;
 	}
-
-	else {
-		return FALSE;
-	}
+	return FALSE;
 }
 
 // Decode PGN 129040 AIS Class B Extended Position Report
@@ -4202,10 +4122,7 @@ bool TwoCanDevice::DecodePGN129040(const byte *payload, std::vector<wxString> *n
 
 		return TRUE;
 	}
-
-	else {
-		return FALSE;
-	}
+	return FALSE;
 }
 
 // Decode PGN 129041 AIS Aids To Navigation (AToN) Report
@@ -4375,9 +4292,7 @@ bool TwoCanDevice::DecodePGN129041(const byte *payload, std::vector<wxString> *n
 		*/
 		return TRUE;
 	}
-	else {
-		return FALSE;
-	}
+	return FALSE;
 }
 
 // Decode PGN 129283 NMEA Cross Track Error
@@ -4396,19 +4311,14 @@ bool TwoCanDevice::DecodePGN129283(const byte *payload, std::vector<wxString> *n
 
 		int crossTrackError;
 		crossTrackError = payload[2] | (payload[3] << 8) | (payload[4] << 16) | (payload[5] << 24);
-		
+
 		if (TwoCanUtils::IsDataValid(crossTrackError)) {
 
 			nmeaSentences->push_back(wxString::Format("$IIXTE,A,A,%.2f,%c,N", fabs(CONVERT_METRES_NAUTICAL_MILES * crossTrackError * 0.01f), crossTrackError < 0 ? 'L' : 'R'));
 			return TRUE;
 		}
-		else {
-			return FALSE;
-		}
 	}
-	else {
-		return FALSE;
-	}
+	return FALSE;
 }
 
 // Decode PGN 129284 Navigation Data
@@ -4416,7 +4326,7 @@ bool TwoCanDevice::DecodePGN129283(const byte *payload, std::vector<wxString> *n
 //$--BWR, hhmmss.ss, llll.ll, a, yyyyy.yy, a, x.x, T, x.x, M, x.x, N, c--c, a*hh<CR><LF>
 //$--BOD, x.x, T, x.x, M, c--c, c--c*hh<CR><LF>
 //$--WCV, x.x, N, c--c, a*hh<CR><LF>
-
+//$--APB
 // Not sure of this use case, as it implies there is already a chartplotter on board
 bool TwoCanDevice::DecodePGN129284(const byte * payload, std::vector<wxString> *nmeaSentences) {
 	if (payload != NULL) {
@@ -4531,9 +4441,7 @@ bool TwoCanDevice::DecodePGN129284(const byte * payload, std::vector<wxString> *
 
 		return TRUE;
 	}
-	else {
-		return FALSE;
-	}
+	return FALSE;
 }
 
 // Decode PGN 129285 Route and Waypoint Information
@@ -4639,9 +4547,7 @@ bool TwoCanDevice::DecodePGN129285(const byte * payload, std::vector<wxString> *
 
 		return TRUE;
 	}
-	else {
-		return FALSE;
-	}
+	return FALSE;
 }
 
 // Decode PGN 129539 GNSS DOP's
@@ -4680,12 +4586,8 @@ bool TwoCanDevice::DecodePGN129539(const byte *payload, std::vector<wxString> *n
 		//nmeaSentences->push_back(wxString::Format("$IIGSA,GSA,A,,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x.x,x.x,x.x));
 		// Looks like we'll need to construct this sentence
 
-		return FALSE;
 	}
-	else {
-		return FALSE;
-	}
-
+	return FALSE;
 }
 
 // Decode PGN 129540 NMEA Satellites in View
@@ -4772,10 +4674,7 @@ bool TwoCanDevice::DecodePGN129540(const byte * payload, std::vector<wxString> *
 		}
 	return TRUE;
 	}
-	else {
-		return FALSE;
-	}
-              
+	return FALSE;      
 }
 
 // Decode PGN 129793 AIS Date and Time report
@@ -4872,9 +4771,7 @@ bool TwoCanDevice::DecodePGN129793(const byte * payload, std::vector<wxString> *
 		
 		return TRUE;
 	}
-	else {
-		return FALSE;
-	}
+	return FALSE;
 }
 
 
@@ -4999,9 +4896,7 @@ bool TwoCanDevice::DecodePGN129794(const byte *payload, std::vector<wxString> *n
 
 		return TRUE;
 	}
-	else {
-		return FALSE;
-	}
+	return FALSE;
 }
 
 //	Decode PGN 129798 AIS SAR Aircraft Position Report
@@ -5108,9 +5003,7 @@ bool TwoCanDevice::DecodePGN129798(const byte *payload, std::vector<wxString> *n
 		
 		return TRUE;
 	}
-	else {
-		return FALSE;
-	}
+	return FALSE;
 }
 
 // Decode PGN 129799 Radio Frequency, Mode and Power
@@ -5176,9 +5069,7 @@ bool TwoCanDevice::DecodePGN129799(const byte* payload, std::vector<wxString>* n
 #endif
 		return TRUE;
 	}
-	else {
-		return FALSE;
-	}
+	return FALSE;
 }
 
 //	Decode PGN 129801 AIS Addressed Safety Related Message
@@ -5279,10 +5170,7 @@ bool TwoCanDevice::DecodePGN129801(const byte *payload, std::vector<wxString> *n
 		return TRUE;
 		
 	}
-
-	else {
-		return FALSE;
-	}
+	return FALSE;
 }
 
 // Decode PGN 129802 AIS Safety Related Broadcast Message 
@@ -5380,9 +5268,7 @@ bool TwoCanDevice::DecodePGN129802(const byte *payload, std::vector<wxString> *n
 
 		return TRUE;
 	}
-	else {
-		return FALSE;
-	}
+	return FALSE;
 }
 
 
@@ -5607,9 +5493,7 @@ bool TwoCanDevice::DecodePGN129808(const byte *payload, std::vector<wxString> *n
 
 		return TRUE;
 	}
-	else {
-		return FALSE;
-	}
+	return FALSE;
 }
 
 // Decode table from ITU-R M.825 // Not actually used here, but.....
@@ -5678,9 +5562,7 @@ bool TwoCanDevice::DecodePGN129809(const byte *payload, std::vector<wxString> *n
 		
 		return TRUE;
 	}
-	else {
-		return FALSE;
-	}
+	return FALSE;
 }
 
 // Decode PGN 129810 AIS Class B Static Data Report, Part B 
@@ -5769,9 +5651,7 @@ bool TwoCanDevice::DecodePGN129810(const byte *payload, std::vector<wxString> *n
 		
 		return TRUE;
 	}
-	else {
-		return FALSE;
-	}
+	return FALSE;
 }
 
 // Decode PGN 130065 NMEA Route & Waypoint Service - Route List
@@ -5828,9 +5708,6 @@ bool TwoCanDevice::DecodePGN130065(const byte *payload, std::vector<wxString> *n
 
 							AddPlugInRoute(&route, true);
 						}
-#if defined (__WXMSW__)
-						OutputDebugString(wxString::Format("Route Name: %s\n", routeName));
-#endif
 					}
 				}
 
@@ -5841,11 +5718,6 @@ bool TwoCanDevice::DecodePGN130065(const byte *payload, std::vector<wxString> *n
 				wptMethod = (payload[index] & 0x0C) >> 2;
 				routeStatus = (payload[index] & 0xF0) >> 4;
 				index += 1;
-#if defined (__WXMSW__)
-				OutputDebugString(wxString::Format("Reserved: %d\n", reserved));
-				OutputDebugString(wxString::Format("Waypoint Method: %d (0 - In WP List, 1 - In Route)\n", wptMethod));
-				OutputDebugString(wxString::Format("Route Status: %d (0 - Active, 1 Inactive)\n", routeStatus));
-#endif
 
 			}
 
@@ -5853,10 +5725,7 @@ bool TwoCanDevice::DecodePGN130065(const byte *payload, std::vector<wxString> *n
           
 		return TRUE;
 	}
-	else {
-		return FALSE;
-	}
-
+	return FALSE;
 }
 
 // Decode PGN 130074 NMEA Route & Waypoint Service - Waypoint List
@@ -5937,9 +5806,7 @@ bool TwoCanDevice::DecodePGN130074(const byte *payload, std::vector<wxString> *n
 		}
 		return TRUE;
 	}
-	else {
-		return FALSE;
-	}
+	return FALSE;
 }
 
 // Decode PGN 130306 NMEA Wind
@@ -5978,15 +5845,9 @@ bool TwoCanDevice::DecodePGN130306(const byte *payload, std::vector<wxString> *n
 				(windReference == WIND_REFERENCE_APPARENT) ? 'R' : 'T'));
 				return TRUE;
 			}
-			else {
-				return FALSE;
-			}
 		} 
-		
 	}
-	else {
-		return FALSE;
-	}
+	return FALSE;
 }
 
 // Decode PGN 130310 NMEA Water & Air Temperature and Pressure
@@ -6010,13 +5871,8 @@ bool TwoCanDevice::DecodePGN130310(const byte *payload, std::vector<wxString> *n
 			nmeaSentences->push_back(wxString::Format("$IIMTW,%.2f,C", ((float)waterTemperature * 0.01f) - CONST_KELVIN));
 			return TRUE;
 		}
-		else {
-			return FALSE;
-		}
 	}
-	else {
-		return FALSE;
-	}
+	return FALSE;
 }
 
 // Decode PGN 130311 NMEA Environment  (supercedes 130311)
@@ -6047,13 +5903,8 @@ bool TwoCanDevice::DecodePGN130311(const byte *payload, std::vector<wxString> *n
 			nmeaSentences->push_back(wxString::Format("$IIMTW,%.2f,C", ((float)temperature * 0.01f) - CONST_KELVIN));
 			return TRUE;
 		}
-		else {
-			return FALSE;
-		}
 	}
-	else {
-		return FALSE;
-	}
+	return FALSE;
 }
 
 
@@ -6088,13 +5939,8 @@ bool TwoCanDevice::DecodePGN130312(const byte *payload, std::vector<wxString> *n
 				((float)actualTemperature * 0.01f) - CONST_KELVIN, instance));
 			return TRUE;
 		}
-		else {
-			return FALSE;
-		}
 	}
-	else {
-		return FALSE;
-	}
+	return FALSE;
 }
 
 // Decode PGN 130316 NMEA Temperature Extended Range
@@ -6121,13 +5967,8 @@ bool TwoCanDevice::DecodePGN130316(const byte *payload, std::vector<wxString> *n
 			nmeaSentences->push_back(wxString::Format("$IIMTW,%.2f,C", ((float)actualTemperature * 0.001f) - CONST_KELVIN));
 			return TRUE; 
 		}
-		else {
-			return FALSE;
-		}
 	}
-	else {
-		return FALSE;
-	}
+	return FALSE;
 }
 
 // Decode PGN 130323 Meteorological Station Data
@@ -6242,9 +6083,7 @@ bool TwoCanDevice::DecodePGN130323(const byte *payload, std::vector<wxString> *n
 		
 		return TRUE;
 	}
-	else {
-		return FALSE;
-	}
+	return FALSE;
 }
 
 // Decode PGN 130577 NMEA Direction Data
@@ -6286,9 +6125,7 @@ bool TwoCanDevice::DecodePGN130577(const byte *payload, std::vector<wxString> *n
 			(float)speedOverGround * CONVERT_MS_KMH / 100, GPS_MODE_AUTONOMOUS));
 		return TRUE;
 	}
-	else {
-		return FALSE;
-	}
+	return FALSE;
 }
 
 // Decode PGN 130820 Manufacturer Proprietary Message
@@ -6328,36 +6165,8 @@ bool TwoCanDevice::DecodePGN130820(const byte *payload, std::vector<wxString> *n
 	return FALSE;
 }
 
-bool TwoCanDevice::DecodePGN130822(const byte *payload) {
-	if (payload != nullptr) {
-
-		unsigned int manufacturerId;
-		manufacturerId = payload[0] | ((payload[1] & 0x07) << 8);
-
-		byte industryCode;
-		industryCode = (payload[1] & 0xE0) >> 5;
-
-		switch (manufacturerId) {
-		case 229: // Garmin
-			break;
-		case 275: // Navico
-			break;
-		case  382: //B & G
-			break;
-		case 419: // Fusion
-			break;
-		case 1857: // Simrad
-			break;
-		}
-		return FALSE;
-	}
-	else {
-		return FALSE;
-	}
-}
-
 // Decode PGN 130824 Manufacturer Proprietary Message
-// B&G Performance Data
+// B&G Performance Data - Should work out what to do with this. Refer to my other parser
 bool TwoCanDevice::DecodePGN130824(const byte *payload) {
 	if (payload != nullptr) {
 
@@ -6379,11 +6188,8 @@ bool TwoCanDevice::DecodePGN130824(const byte *payload) {
 		case 1857: // Simrad
 			break;
 		}
-		return FALSE;
 	}
-	else {
-		return FALSE;
-	}
+	return FALSE;
 }
 
 // Decode PGN 130850 Manufacturer Proprietary Message
@@ -6420,11 +6226,8 @@ bool TwoCanDevice::DecodePGN130850(const byte* payload, std::vector<wxString>* n
 		}
 		break;
 		}
-		return FALSE;
 	}
-	else {
-		return FALSE;
-	}
+	return FALSE;
 }
 
 // Send an ISO Request
@@ -6438,12 +6241,12 @@ int TwoCanDevice::SendISORequest(const byte destination, const unsigned int pgn)
 	unsigned int id;
 	TwoCanUtils::EncodeCanHeader(&id,&header);
 		
-	byte payload[3];
-	payload[0] = pgn & 0xFF;
-	payload[1] = (pgn >> 8) & 0xFF;
-	payload[2] = (pgn >> 16) & 0xFF;
+	std::vector<byte> payload;
+	payload.push_back(pgn & 0xFF);
+	payload.push_back((pgn >> 8) & 0xFF);
+	payload.push_back((pgn >> 16) & 0xFF);
 	
-return TransmitFrame(id, &payload[0]);
+	return TransmitFrame(id, payload.data());
 }
 
 // Claim an Address on the NMEA 2000 Network
@@ -6457,22 +6260,21 @@ int TwoCanDevice::SendAddressClaim(const unsigned int sourceAddress) {
 	unsigned int id;
 	TwoCanUtils::EncodeCanHeader(&id,&header);
 	
-	byte payload[8];
+	std::vector<byte> payload;
 	int manufacturerCode = CONST_MANUFACTURER_CODE;
 	int deviceFunction = CONST_DEVICE_FUNCTION;
 	int deviceClass = CONST_DEVICE_CLASS;
 	int deviceInstance = 0;
 	int systemInstance = 0;
 
-	payload[0] = uniqueId & 0xFF;
-	payload[1] = (uniqueId >> 8) & 0xFF;
-	payload[2] = (uniqueId >> 16) & 0x1F;
-	payload[2] |= (manufacturerCode << 5) & 0xE0;
-	payload[3] = manufacturerCode >> 3;
-	payload[4] = deviceInstance;
-	payload[5] = deviceFunction;
-	payload[6] = deviceClass << 1;
-	payload[7] = 0x80 | (CONST_MARINE_INDUSTRY << 4) | systemInstance;
+	payload.push_back(uniqueId & 0xFF);
+	payload.push_back((uniqueId >> 8) & 0xFF);
+	payload.push_back(((uniqueId >> 16) & 0x1F) | ((manufacturerCode << 5) & 0xE0));
+	payload.push_back(manufacturerCode >> 3);
+	payload.push_back(deviceInstance);
+	payload.push_back(deviceFunction);
+	payload.push_back(deviceClass << 1);
+	payload.push_back(0x80 | (CONST_MARINE_INDUSTRY << 4) | systemInstance);
 
 	// Add my entry to the network map
 	networkMap[header.source].manufacturerId = manufacturerCode;
@@ -6482,7 +6284,32 @@ int TwoCanDevice::SendAddressClaim(const unsigned int sourceAddress) {
 	// And while we're at it, calculate my deviceName (aka NMEA 'NAME')
 	deviceName = (unsigned long long)payload[0] | ((unsigned long long)payload[1] << 8) | ((unsigned long long)payload[2] << 16) | ((unsigned long long)payload[3] << 24) | ((unsigned long long)payload[4] << 32) | ((unsigned long long)payload[5] << 40) | ((unsigned long long)payload[6] << 48) | ((unsigned long long)payload[7] << 54);
 	
-	return TransmitFrame(id, &payload[0]);
+	return TransmitFrame(id, payload.data());
+}
+
+// Transmit Raymarine First Responder
+int TwoCanDevice::SendUSCoastGuard() {
+	CanHeader header;
+	header.pgn = 65535;
+	header.destination = CONST_GLOBAL_ADDRESS;
+	header.source = networkAddress;
+	header.priority = CONST_PRIORITY_MEDIUM;
+
+	unsigned int id;
+	TwoCanUtils::EncodeCanHeader(&id, &header);
+
+	std::vector<byte> payload;
+
+	payload.push_back(0x4F);
+	payload.push_back(0x9A); 
+	payload.push_back(0x00);
+	payload.push_back(0xF5);
+	payload.push_back(0xFF); 
+	payload.push_back(0xFF);
+	payload.push_back(0xFF); 
+	payload.push_back(0xFF); 
+
+	return TransmitFrame(id, payload.data());
 }
 
 // Transmit NMEA 2000 Heartbeat
@@ -6496,18 +6323,17 @@ int TwoCanDevice::SendHeartbeat() {
 	unsigned int id;
 	TwoCanUtils::EncodeCanHeader(&id, &header);
 
-	byte payload[8];
-	memset(payload, 0xFF, CONST_PAYLOAD_LENGTH);
-
+	std::vector<byte> payload;
+	
 	//BUG BUG 60000 milliseconds equals one minute. Should match this to the heartbeat timer interval
-	payload[0] = 0x60; // 60000 & 0xFF;
-	payload[1]  = 0xEA; // (60000 >> 8) & 0xFF;
-	payload[2] = heartbeatCounter;
-	payload[3] = 0xFF; // Class 1 CAN State, From observation of B&G devices indicates 255 ? undefined ??
-	payload[4] = 0xFF; // Class 2 CAN State, From observation of B&G devices indicates 255 ? undefined ??
-	payload[5] = 0xFF; // No idea, leave as 255 undefined
-	payload[6] = 0xFF; //            "
-	payload[7] = 0xFF; //            "
+	payload.push_back(0x60); // 60000 & 0xFF;
+	payload.push_back(0xEA); // (60000 >> 8) & 0xFF;
+	payload.push_back(heartbeatCounter);
+	payload.push_back(0xFF); // Class 1 CAN State, From observation of B&G devices indicates 255 ? undefined ??
+	payload.push_back(0xFF); // Class 2 CAN State, From observation of B&G devices indicates 255 ? undefined ??
+	payload.push_back(0xFF); // No idea, leave as 255 undefined
+	payload.push_back(0xFF); //            "
+	payload.push_back(0xFF); //            "
 
 	heartbeatCounter++;
 	if (!TwoCanUtils::IsDataValid(heartbeatCounter)) {  
@@ -6515,7 +6341,7 @@ int TwoCanDevice::SendHeartbeat() {
 		heartbeatCounter = 0;
 	}
 	
-	return TransmitFrame(id, &payload[0]);
+	return TransmitFrame(id, payload.data());
 
 }
 
@@ -6527,52 +6353,74 @@ int TwoCanDevice::SendProductInformation() {
 	header.source = networkAddress;
 	header.priority = CONST_PRIORITY_MEDIUM;
 	
-	byte payload[134];
+	std::vector<byte> payload;
 		
-	unsigned short dbver = CONST_DATABASE_VERSION;
-	memcpy(&payload[0],&dbver,sizeof(unsigned short)); 
+	unsigned short dbVer = CONST_DATABASE_VERSION;
+	payload.push_back(dbVer & 0xFF);
+	payload.push_back((dbVer >> 8) & 0xFF);
 
-	unsigned short pcode = CONST_PRODUCT_CODE;
-	memcpy(&payload[2],&pcode,sizeof(unsigned short));
+	unsigned short productCode = CONST_PRODUCT_CODE;
+	payload.push_back(productCode & 0xFF);
+	payload.push_back((productCode >> 8) & 0xFF);
 	
-	// Note all of the string values are stored without terminating NULL character
+	// Note all of the string values are transmitted as fixed length 32 byte strings, hence the padding
 	// Model ID Bytes [4] - [35]
-	memset(&payload[4],0,32);
-	char const *hwVersion = PLUGIN_COMMON_NAME;
-	memcpy(&payload[4], hwVersion,strlen(hwVersion));
+	std::string modelId = PLUGIN_COMMON_NAME;
+
+	for (auto it : modelId) {
+		payload.push_back(it);
+	}
+	for (size_t i = modelId.size(); i < 32; i++) {
+		payload.push_back(0x00);
+	}
 	
 	// Software Version Bytes [36] - [67]
-	// BUG BUG Should derive from PLUGIN_VERSION_MAJOR and PLUGIN_VERSION_MINOR
-	memset(&payload[36],0,32);
-	//char const *swVersion = ;  
-	std::string tmpStr = std::to_string(PLUGIN_VERSION_MAJOR);
-	tmpStr += ".";
-	tmpStr += std::to_string(PLUGIN_VERSION_MINOR);
-	memcpy(&payload[36], tmpStr.c_str(), tmpStr.length());
-	
+	std::string softwareVersion = std::to_string(PLUGIN_VERSION_MAJOR);
+	softwareVersion += ".";
+	softwareVersion += std::to_string(PLUGIN_VERSION_MINOR);
+	softwareVersion += ".";
+	softwareVersion += std::to_string(PLUGIN_VERSION_PATCH);
+
+	for (auto it : softwareVersion) {
+		payload.push_back(it);
+	}
+	for (size_t i = softwareVersion.size(); i < 32; i++) {
+		payload.push_back(0x00);
+	}
+
 	// Model Version Bytes [68] - [99]
-	memset(&payload[68],0,32);
-	memcpy(&payload[68], hwVersion,strlen(hwVersion));
-	
+	std::string modelVersion = GIT_HASH; // Or should this be my software version?
+
+	for (auto it: modelVersion) {
+		payload.push_back(it);
+	}
+	for (size_t i = modelVersion.size(); i < 32; i++) {
+		payload.push_back(0x00);
+	}
+
 	// Serial Number Bytes [100] - [131] - Let's reuse our uniqueId as the serial number
-	memset(&payload[100],0,32);
-	std::string tmp;
-	tmp = std::to_string(uniqueId);
-	memcpy(&payload[100], tmp.c_str(),tmp.length());
+	std::string serialNumber;
+	serialNumber = std::to_string(uniqueId);
 	
-	payload[132] = CONST_CERTIFICATION_LEVEL;
+	for (auto it : serialNumber) {
+		payload.push_back(it);
+	}
+	for (size_t i = serialNumber.size(); i < 32; i++) {
+		payload.push_back(0x00);
+	}
+
+	payload.push_back(CONST_CERTIFICATION_LEVEL);
 	
-	payload[133] = CONST_LOAD_EQUIVALENCY;
+	payload.push_back(CONST_LOAD_EQUIVALENCY);
 
-	// Update my own Model ID information in the network map
-	wxString *mid;
-	mid = new wxString(CONST_MODEL_ID);
-		
-	strcpy(networkMap[header.source].productInformation.modelId,mid->c_str());
+	// Update my own information in the network map	
+	networkMap[header.source].productInformation.modelVersion = modelVersion;
+	networkMap[header.source].productInformation.softwareVersion = softwareVersion;
+	networkMap[header.source].productInformation.serialNumber = serialNumber;
+	networkMap[header.source].productInformation.modelId = modelId;
+	networkMap[header.source].productInformation.productCode = productCode;
 
-	delete mid;
-
-	return FragmentFastMessage(&header,sizeof(payload),&payload[0]);
+	return FragmentFastMessage(&header,payload.size(),payload.data());
 
 }
 
@@ -6592,7 +6440,7 @@ int TwoCanDevice::SendConfigurationInformation() {
 		
 	std::string message;
 	
-	message = "TwoCan Plugin 2.22";
+	message = PLUGIN_COMMON_NAME;
 	
 	payload.push_back(message.length() + 2);
 	payload.push_back(0x01);
@@ -6620,54 +6468,49 @@ int TwoCanDevice::SendConfigurationInformation() {
 	}
 
 // Transmit Supported Parameter Group Numbers
-int TwoCanDevice::SendSupportedPGN() {
+int TwoCanDevice::SendSupportedPGN(unsigned int destination) {
 	CanHeader header;
 	header.pgn = 126464;
-	header.destination = CONST_GLOBAL_ADDRESS;
+	header.destination = destination;
 	header.source = networkAddress;
 	header.priority = CONST_PRIORITY_MEDIUM;
 	
 	// BUG BUG Should define our supported Parameter Group Numbers somewhere else, not compiled int the code ??
-	unsigned int receivedPGN[] = {59904, 59392, 60928, 65240, 126464, 126992, 126993, 126996, 
+	std::vector<unsigned int> receivedPGN = {59904, 59392, 60928, 65240, 126464, 126992, 126993, 126996, 
 		127250,	127251, 127258, 128259, 128267, 128275, 129025, 129026, 129029, 129033, 
 		129038, 129039, 129040, 129041, 129283, 129793, 129794, 129798, 129801, 129802, 
 		129808,	129809, 129810, 130306, 130310, 130312, 130577, 130820 };
-	unsigned int transmittedPGN[] = {59904, 59392, 60928, 65240, 126464, 126992, 126993, 126996, 
+	std::vector<unsigned int> transmittedPGN = {59904, 59392, 60928, 65240, 126464, 126992, 126993, 126996, 
 		127250,	127251, 127258, 128259, 128267, 128275, 129025, 129026, 129029, 129033, 
 		129038, 129039, 129040, 129041, 129283, 129793, 129794, 129798, 129801, 129802, 
 		129808,	129809, 129810, 130306, 130310, 130312, 130577 };
 	
 	// Payload is a one byte function code (receive or transmit) and 3 bytes for each PGN 
-	int arraySize;
-	arraySize = sizeof(receivedPGN)/sizeof(unsigned int);
+	std::vector<byte> payload;
 	
-	byte *receivedPGNPayload;
-	receivedPGNPayload = (byte *)malloc((arraySize * 3) + 1);
-	receivedPGNPayload[0] = 0; // I think receive function code is zero
+	payload.push_back(0); // 0 indicates received PGN's
 
-	for (int i = 0; i < arraySize; i++) {
-		receivedPGNPayload[(i*3) + 1] = receivedPGN[i] & 0xFF;
-		receivedPGNPayload[(i*3) + 2] = (receivedPGN[i] >> 8) & 0xFF;
-		receivedPGNPayload[(i*3) + 3] = (receivedPGN[i] >> 16 ) & 0xFF;
+	for (auto it : receivedPGN) {
+		payload.push_back(it & 0xFF);
+		payload.push_back((it >> 8) & 0xFF);
+		payload.push_back((it >> 16) & 0xFF);
 	}
 	
-	FragmentFastMessage(&header,sizeof(receivedPGNPayload),receivedPGNPayload);
+	FragmentFastMessage(&header,payload.size(),payload.data());
 	
-	free(receivedPGNPayload);
+	payload.clear();
 
-	arraySize = sizeof(transmittedPGN)/sizeof(unsigned int);
-	byte *transmittedPGNPayload;
-	transmittedPGNPayload = (byte *)malloc((arraySize * 3) + 1);
-	transmittedPGNPayload[0] = 1; // I think transmit function code is 1
-	for (int i = 0; i < arraySize; i++) {
-		transmittedPGNPayload[(i*3) + 1] = transmittedPGN[i] & 0xFF;
-		transmittedPGNPayload[(i*3) + 2] = (transmittedPGN[i] >> 8) & 0xFF;
-		transmittedPGNPayload[(i*3) + 3] = (transmittedPGN[i] >> 16 ) & 0xFF;
+	Sleep(CONST_TEN_MILLIS);
+	
+	payload.push_back(1); // 1 indicates transmitted PGN's
+
+	for (auto it : transmittedPGN) {
+		payload.push_back(it & 0xFF);
+		payload.push_back((it >> 8) & 0xFF);
+		payload.push_back((it >> 16) & 0xFF);
 	}
-	
-	FragmentFastMessage(&header,sizeof(transmittedPGNPayload),transmittedPGNPayload);
 
-	free(transmittedPGNPayload);
+	FragmentFastMessage(&header, payload.size(), payload.data());
 	
 	return TWOCAN_RESULT_SUCCESS;
 }
@@ -6684,18 +6527,146 @@ int TwoCanDevice::SendISOResponse(unsigned int sender, unsigned int pgn) {
 	unsigned int id;
 	TwoCanUtils::EncodeCanHeader(&id,&header);
 		
-	byte payload[8];
-	payload[0] = 1; // 0 = Ack, 1 = Nack, 2 = Access Denied, 3 = Network Busy
-	payload[1] = 0; // No idea, the field is called Group Function
-	payload[2] = 0; // No idea
-	payload[3] = 0;
-	payload[4] = 0;
-	payload[5] = pgn & 0xFF;
-	payload[6] = (pgn >> 8) & 0xFF;
-	payload[7] = (pgn >> 16) & 0xFF;
+	std::vector<byte> payload;
+	payload.push_back(1); // 0 = Ack, 1 = Nack, 2 = Access Denied, 3 = Network Busy or Reserved ??
+	payload.push_back(0); // If Acknowledging a Group FunctionCall (PGN 126208) this should be the command
+	payload.push_back(0xFF); //Reserved fields
+	payload.push_back(0xFF);
+	payload.push_back(0xFF);
+	payload.push_back(pgn & 0xFF);
+	payload.push_back((pgn >> 8) & 0xFF);
+	payload.push_back((pgn >> 16) & 0xFF);
 	
 	return TransmitFrame(id, &payload[0]);
 
+}
+
+// Send PGN 126208 NMEA Group Function to request waypoints via PGN 130074
+int TwoCanDevice::RequestWaypoints(void) {
+
+	CanHeader header;
+	header.pgn = 126208;
+	header.destination = CONST_GLOBAL_ADDRESS;
+	header.source = networkAddress;
+	header.priority = CONST_PRIORITY_MEDIUM;
+
+	std::vector<byte> payload;
+
+	payload.push_back(0);
+	payload.push_back(130074 & 0xFF);
+	payload.push_back((130074 >> 8) & 0xFF);
+	payload.push_back((130074 >> 16) & 0xFF);
+
+	payload.push_back(0xFF); //Transmission Interval, 0xFFFFFFFF No change
+	payload.push_back(0xFF);
+	payload.push_back(0xFF);
+	payload.push_back(0xFF);
+
+	payload.push_back(0xFF); //Transmission Interval Offset 0xFFFF with above means no change
+	payload.push_back(0xFF);
+
+	payload.push_back(0x03); //Request Three Parameters
+
+	payload.push_back(0x01); //Request first parameter, field 1 is the starting RPS
+	payload.push_back(0x00);
+	payload.push_back(0x00);
+
+	payload.push_back(0x02); //Request second parameter, fiels 2 is number of items, 10,000
+	payload.push_back(0x10);
+	payload.push_back(0x27);
+
+	payload.push_back(0x04); //Request third parameter, field 4 is database id
+	payload.push_back(0x00);
+	payload.push_back(0x00);
+
+	return FragmentFastMessage(&header, payload.size(), payload.data());
+}
+
+// Just for completeness, send PGN 126208 NMEA Group Function to request routes via PGN 130065
+int TwoCanDevice::RequestRoutes(void) {
+
+	CanHeader header;
+	header.pgn = 126208;
+	header.destination = CONST_GLOBAL_ADDRESS;
+	header.source = networkAddress;
+	header.priority = CONST_PRIORITY_MEDIUM;
+
+	std::vector<byte> payload;
+
+	payload.push_back(0);
+	payload.push_back(130065 & 0xFF);
+	payload.push_back((130065 >> 8) & 0xFF);
+	payload.push_back((130065 >> 16) & 0xFF);
+
+	payload.push_back(0xFF); //Transmission Interval, 0xFFFFFFFF No change
+	payload.push_back(0xFF);
+	payload.push_back(0xFF);
+	payload.push_back(0xFF);
+
+	payload.push_back(0xFF); //Transmission Interval Offset 0xFFFF with above means no change
+	payload.push_back(0xFF);
+
+	payload.push_back(0x03); //Request Three Parameters
+
+	payload.push_back(0x01); //Request first parameter, field 1 is the starting RPS
+	payload.push_back(0x00);
+	payload.push_back(0x00);
+
+	payload.push_back(0x02); //Request second parameter, field 2 is number of items, 250
+	payload.push_back(0xFA);
+	payload.push_back(0x00);
+
+	payload.push_back(0x04); //Request third parameter, field 4 is database id
+	payload.push_back(0x00);
+	payload.push_back(0x00);
+
+	return FragmentFastMessage(&header, payload.size(), payload.data());
+}
+
+// And to retrieve the waypoints in a route
+// Send PGN 126208 NMEA Group Function to request waypoints in a route using PGN 130067
+int TwoCanDevice::RequestWaypointsInRoute(unsigned short routeId) {
+
+	CanHeader header;
+	header.pgn = 126208;
+	header.destination = CONST_GLOBAL_ADDRESS;
+	header.source = networkAddress;
+	header.priority = CONST_PRIORITY_MEDIUM;
+
+	std::vector<byte> payload;
+
+	payload.push_back(0);
+	payload.push_back(130067 & 0xFF);
+	payload.push_back((130067 >> 8) & 0xFF);
+	payload.push_back((130067 >> 16) & 0xFF);
+
+	payload.push_back(0xFF); //Transmission Interval, 0xFFFFFFFF No change
+	payload.push_back(0xFF);
+	payload.push_back(0xFF);
+	payload.push_back(0xFF);
+
+	payload.push_back(0xFF); //Transmission Interval Offset 0xFFFF with above means no change
+	payload.push_back(0xFF);
+
+	payload.push_back(0x04); //Request Four Parameters
+
+	payload.push_back(0x01); //Request first parameter, field 1 is the starting RPS
+	payload.push_back(0x00);
+	payload.push_back(0x00);
+
+	payload.push_back(0x02); //Request second parameter, fiels 2 is number of items, 10,000
+	payload.push_back(0x10);
+	payload.push_back(0x27);
+
+	payload.push_back(0x04); //Request third parameter, field 4 is database id
+	payload.push_back(0x00);
+	payload.push_back(0x00);
+
+	payload.push_back(0x05); // Request fourth parameter, field 5 which is the route id
+	payload.push_back(routeId & 0xFF);
+	payload.push_back((routeId >> 8) & 0xFF);
+
+	return FragmentFastMessage(&header, payload.size(), payload.data());
 }
 
 // Shamelessly copied from somewhere, another plugin ?
@@ -6705,6 +6676,7 @@ void TwoCanDevice::SendNMEASentence(wxString sentence) {
 	sentence = sentence.Append(wxT("*"));
 	sentence = sentence.Append(checksum);
 	sentence = sentence.Append(wxT("\r\n"));
+	//PushNMEABuffer(sentence); // May have less overhead, but does not update the debug window
 	RaiseEvent(sentence);
 }
 

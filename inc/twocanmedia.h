@@ -15,7 +15,6 @@
 // You should have received a copy of the GNU General Public License
 // along with TwoCan. If not, see <https://www.gnu.org/licenses/>.
 //
-// NMEA2000� is a registered Trademark of the National Marine Electronics Association
 
 #ifndef TWOCAN_MEDIA_H
 #define TWOCAN_MEDIA_H
@@ -106,7 +105,7 @@ class TwoCanMedia {
 		// Encode Media Player commands
 		// Encode JSON messages from the Media Player Controller into
 		// NMEA PGN's for transmission over the network
-		bool EncodeMediaCommand(wxString jsonText, std::vector<CanMessage> *canMessages);
+		bool EncodeMediaRequest(wxString jsonText, std::vector<CanMessage> *canMessages);
 
 		// Decode Media Player responses
 		// Decode the Fusion PGN's into JSON messages to pass onto the Media Player Controller
@@ -146,9 +145,12 @@ class TwoCanMedia {
 		double radioFrequency;
 
 		// File & Folder information
-		int folderId;
+		int currentFolderId;
+		int nextFolderId;
 		wxString folderName;
 		int folderType;
+        int folderId;
+        int fileId;
 		int folderSessionId = 0;
 		
 		// Track information

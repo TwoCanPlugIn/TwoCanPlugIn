@@ -59,7 +59,7 @@
 
 // Note to self, I think this is correct, address 255 is the global address, 254 is the NULL address
 #define CONST_GLOBAL_ADDRESS 255
-#define CONST_MAX_DEVICES 253 
+#define CONST_MAX_DEVICES 251 // 252 & 253 are Reserved 
 #define CONST_NULL_ADDRESS 254
 
 // Maximum payload for NMEA multi-frame Fast Message
@@ -96,7 +96,7 @@
 #define CONST_DROPPEDFRAME_THRESHOLD 200
 #define CONST_DROPPEDFRAME_PERIOD 5
 
-// Some time intervals 
+// Some time intervals (in milliseconds!)
 #define CONST_TEN_MILLIS 10
 #define CONST_ONE_SECOND 100 * CONST_TEN_MILLIS
 #define CONST_ONE_MINUTE 60 * CONST_ONE_SECOND
@@ -300,6 +300,8 @@ typedef enum AUTOPILOT_MODEL {
 const int SENTENCE_RECEIVED_EVENT = wxID_HIGHEST + 1;
 const int WAYPOINT_EXPORT_EVENT = wxID_HIGHEST + 2;
 const int DSE_EXPIRED_EVENT = wxID_HIGHEST + 3;
+const int WAYPOINT_IMPORT_EVENT = wxID_HIGHEST + 4;
+const int WAYPOINT_RECEIVE_EVENT = wxID_HIGHEST + 5;
 
 // All the NMEA 2000 data is transmitted as an unsigned char which for convenience sake, I call a byte
 typedef unsigned char byte;
@@ -323,10 +325,10 @@ typedef struct ProductInformation {
 	unsigned int dataBaseVersion;
 	unsigned int productCode;
 	// Note these are transmitted as unterminated 32 bit strings, allow for the additional terminating NULL
-	char modelId[33];
-	char softwareVersion[33];
-	char modelVersion[33];
-	char serialNumber[33];
+	wxString modelId;
+	wxString modelVersion;
+	wxString softwareVersion;
+	wxString serialNumber;
 	byte certificationLevel;
 	byte loadEquivalency;
 } ProductInformation;
@@ -361,7 +363,7 @@ class TwoCanUtils {
 public:
 	
 	// Convert four bytes to an integer so that some NMEA 2000 values can be 
-	// derived from odd length, non byte aliged bitmasks
+	// derived from odd length, non byte aligned bitmasks
 	static int ConvertByteArrayToInteger(const byte *buf, unsigned int *value);
 	// Convert an integer to a byte array
 	static int ConvertIntegerToByteArray(const int value, byte *buf);

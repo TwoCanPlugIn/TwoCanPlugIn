@@ -589,21 +589,64 @@ bool TwoCanAutopilot::EncodeAutopilotCommand(wxString message_body, std::vector<
 
 		// Now parse the commands and generate the approprite PGN's
 		switch (autopilotModel) {
-			case AUTOPILOT_MODEL::GARMIN:
+			case AUTOPILOT_MODEL::GARMIN: // PGN 126720
 				switch (commandId) {
+
+					header.pgn = 126720;
+					header.destination = CONST_GLOBAL_ADDRESS;
+					header.source = networkAddress;
+					header.priority = CONST_PRIORITY_HIGH;
+
 					case AUTOPILOT_COMMAND::KEEP_ALIVE:
 
 					break;
 
 					case AUTOPILOT_COMMAND::CHANGE_MODE:
 						if (commandValue == AUTOPILOT_MODE::STANDBY) {
-						// Standby
+
+							// The usual manufacturer/industry code palaver
+							payload.push_back(0xE5);
+							payload.push_back(0x98);
+
+							payload.push_back(0x10);
+							payload.push_back(0x17);
+							payload.push_back(0x04);
+							payload.push_back(0x04);
+							payload.push_back(0x05);
+							payload.push_back(0x0A);
+							payload.push_back(0x00);
+							payload.push_back(0x02); // Standby
+							payload.push_back(0x00);
+
 						}
 						else if (commandValue == AUTOPILOT_MODE::COMPASS) {
-						// Heading Mode 
+							payload.push_back(0xE5);
+							payload.push_back(0x98);
+
+							payload.push_back(0x10);
+							payload.push_back(0x17);
+							payload.push_back(0x04);
+							payload.push_back(0x04);
+							payload.push_back(0x05);
+							payload.push_back(0x0A);
+							payload.push_back(0x00);
+							payload.push_back(0x05); // Auto
+							payload.push_back(0x00);
+
 						}
 						else if (commandValue == AUTOPILOT_MODE::WIND) {
-						// Wind mode
+							payload.push_back(0xE5);
+							payload.push_back(0x98);
+
+							payload.push_back(0x10);
+							payload.push_back(0x17);
+							payload.push_back(0x04);
+							payload.push_back(0x04);
+							payload.push_back(0x05);
+							payload.push_back(0x0A);
+							payload.push_back(0x00);
+							payload.push_back(0x11); // Wind
+							payload.push_back(0x00);
 						}
 						else if (commandValue == AUTOPILOT_MODE::NAV) {
 						// GPS mode
@@ -611,8 +654,21 @@ bool TwoCanAutopilot::EncodeAutopilotCommand(wxString message_body, std::vector<
 					break;
 
 					case AUTOPILOT_COMMAND::CHANGE_HEADING:
-					// Adjust Heading
-					break;
+						payload.push_back(0xE5);
+						payload.push_back(0x98);
+
+						payload.push_back(0x10);
+						payload.push_back(0x17);
+						payload.push_back(0x04);
+						payload.push_back(0x04);
+						payload.push_back(0x26);
+						payload.push_back(0x0A);
+						payload.push_back(commandValue); 
+						//[1, "02"] ,
+						//[15, "03"],
+						//[-1, "00"],
+						//[-15, "01"],
+						break;
 
 					case AUTOPILOT_COMMAND::CHANGE_WIND:
 					// Adjust Wind Angle
@@ -1108,6 +1164,7 @@ bool TwoCanAutopilot::EncodeAutopilotCommand(wxString message_body, std::vector<
 			TwoCanUtils::FragmentFastMessage(header, payload, canMessages);
 			return TRUE;
 		}
+		
 	}
 	return FALSE;
 }
@@ -1115,209 +1172,118 @@ bool TwoCanAutopilot::EncodeAutopilotCommand(wxString message_body, std::vector<
 
 // BUG BUG Cleanup/Refactor everything below....one day....
 // Simnet Autopilot Command
-void EncodePGN130850(int command) {
-	std::vector<byte>payload;
-	int controllingDevice; 
-	int eventId;
+//void EncodePGN130850(int command) {
+//	std::vector<byte>payload;
+//	int controllingDevice; 
+//	int eventId;
+//
+//	//,41,9f,%s,ff,ff,%s,00,00,00,ff
+//	payload.push_back(0x41); // This is the usual manufacturer code/industry code
+//	payload.push_back(0x9F);
+//	payload.push_back(command);
+//	payload.push_back(0xFF); //unknown
+//	payload.push_back(controllingDevice);
+//	payload.push_back(eventId);
+//	payload.push_back(0xFF); // Mode
+//	payload.push_back(0xFF); // Mode
+//	payload.push_back(0xFF); // direction
+//	payload.push_back(0xFF); // angle
+//	payload.push_back(0xFF); // angle
+//	payload.push_back(0xFF); // unknown
+//}
 
-	//,41,9f,%s,ff,ff,%s,00,00,00,ff
-	payload.push_back(0x41); // This is the usual manufacturer code/industry code
-	payload.push_back(0x9F);
-	payload.push_back(command);
-	payload.push_back(0xFF); //unknown
-	payload.push_back(controllingDevice);
-	payload.push_back(eventId);
-	payload.push_back(0xFF); // Mode
-	payload.push_back(0xFF); // Mode
-	payload.push_back(0xFF); // direction
-	payload.push_back(0xFF); // angle
-	payload.push_back(0xFF); // angle
-	payload.push_back(0xFF); // unknown
-}
-
-// PGN 129284 Navigation Data
-void TwoCanAutopilot::EncodePGN129284(void) {
-	std::vector<byte> payload;
-
-	byte sequenceId = 0xA0;
-	payload.push_back(sequenceId);
-
-	/*
-
-	unsigned short distance = 100 * parser->Rmb.RangeToDestinationNauticalMiles / CONVERT_METRES_NAUTICAL_MILES;
-	payload.push_back(distance & 0xFF);
-	payload.push_back((distance >> 8) & 0xFF);
-
-	byte bearingRef = HEADING_TRUE;
-
-	byte perpendicularCrossed = 0;
-
-	byte circleEntered = parser->Rmb.IsArrivalCircleEntered == NTrue ? 1 : 0;
-
-	byte calculationType = 0;
-
-	payload.push_back(bearingRef | (perpendicularCrossed << 2) | (circleEntered << 4) | (calculationType << 6));
-
-	wxDateTime epochTime((time_t)0);
-	wxDateTime now = wxDateTime::Now();
-
-	wxTimeSpan diff = now - epochTime;
-
-	unsigned short daysSinceEpoch = diff.GetDays();
-	unsigned int secondsSinceMidnight = ((diff.GetSeconds() - (daysSinceEpoch * 86400)).GetValue()) * 10000;
-
-	payload.push_back(secondsSinceMidnight & 0xFF);
-	payload.push_back((secondsSinceMidnight >> 8) & 0xFF);
-	payload.push_back((secondsSinceMidnight >> 16) & 0xFF);
-	payload.push_back((secondsSinceMidnight >> 24) & 0xFF);
-
-	payload.push_back(daysSinceEpoch & 0xFF);
-	payload.push_back((daysSinceEpoch >> 8) & 0xFF);
-
-	unsigned short bearingOrigin = USHRT_MAX;
-	payload.push_back(bearingOrigin & 0xFF);
-	payload.push_back((bearingOrigin >> 8) & 0xFF);
-
-	unsigned short bearingPosition = 1000 * DEGREES_TO_RADIANS(parser->Rmb.BearingToDestinationDegreesTrue);
-	payload.push_back(bearingPosition & 0xFF);
-	payload.push_back((bearingPosition >> 8) & 0xFF);
-
-	wxString originWaypointId = parser->Rmb.From;
-	// BUG BUG Need to get the waypointId
-	payload.push_back(0xFF);
-	payload.push_back(0xFF);
-	payload.push_back(0xFF);
-	payload.push_back(0xFF);
-
-	wxString destinationWaypointId = parser->Rmb.To;
-	payload.push_back(0xFF);
-	payload.push_back(0xFF);
-	payload.push_back(0xFF);
-	payload.push_back(0xFF);
-
-	int latitude = parser->Rmb.DestinationPosition.Latitude.Latitude * 1e7;
-	if (parser->Rmb.DestinationPosition.Latitude.Northing == NORTHSOUTH::South) {
-		latitude = -latitude;
-	}
-	payload.push_back(latitude & 0xFF);
-	payload.push_back((latitude >> 8) & 0xFF);
-	payload.push_back((latitude >> 16) & 0xFF);
-	payload.push_back((latitude >> 24) & 0xFF);
-
-	int longitude = parser->Rmb.DestinationPosition.Longitude.Longitude * 1e7;
-	if (parser->Rmb.DestinationPosition.Longitude.Easting == EASTWEST::West) {
-		longitude = -longitude;
-	}
-
-	payload.push_back(longitude & 0xFF);
-	payload.push_back((longitude >> 8) & 0xFF);
-	payload.push_back((longitude >> 16) & 0xFF);
-	payload.push_back((longitude >> 24) & 0xFF);
-
-	unsigned short waypointClosingVelocity = 100 * parser->Rmb.DestinationClosingVelocityKnots / CONVERT_MS_KNOTS;
-	payload.push_back(waypointClosingVelocity & 0xFF);
-	payload.push_back((waypointClosingVelocity >> 8) & 0xFF);
-
-	*/
-}
-
-// Rudder Control, not used anywhere ??
+// Rudder Control, not used anywhere, we don't need to generate it??
 // PGN 127237
-void TwoCanAutopilot::EncodePGN127237(void) {
-
-	std::vector<byte> payload;
-
-	byte rudderLimitExceeded; // 0 - No, 1 - Yes, 2 - Error, 3 - Unavailable
-
-
-	byte offHeadingLimitExceeded; // 0 - No, 1 - Yes, 2 - Error, 3 - Unavailable
-
-	byte offTrackLimitExceeded;
-
-	byte overRide;
-
-	payload.push_back(((rudderLimitExceeded << 6) & 0xC0) | ((offHeadingLimitExceeded << 4) & 0x30) |
-		((offTrackLimitExceeded << 2) & 0x0C) | (overRide & 0x03));
-
-	byte steeringMode;
-	// 0 - Main Steering
-	// 1 - Non-Follow-up Device
-	// 2 - Follow-up Device
-	// 3 - Heading Control Standalone
-	// 4 - Heading Control
-	// 5 - Track Control
-
-	byte turnMode;
-	// 0 - Rudder Limit controlled
-	// 1 - turn rate controlled
-	// 2 - radius controlled
-
-	byte headingReference;
-	// 0 - True
-	// 1 - Magnetic
-	// 2 - Error
-	// 3 - Null
-
-	payload.push_back(((steeringMode << 5) & 0xE0) | ((turnMode << 2) & 0x1C) | (headingReference & 0x03));
-
-	byte commandedRudderDirection;
-	// 0 - No Order
-	// 1 - Move to starboard
-	// 2 - Move to port
-
-	payload.push_back(0xF8 | (commandedRudderDirection & 0x03));
-
-	short commandedRudderAngle; //0.0001 radians
-	payload.push_back(commandedRudderAngle & 0xFF);
-	payload.push_back((commandedRudderAngle >> 8) & 0xFF);
-
-	unsigned short headingToSteer; //0.0001 radians
-	payload.push_back(headingToSteer & 0xFF);
-	payload.push_back((headingToSteer >> 8) & 0xFF);
-
-	unsigned short track; //0.0001 radians
-	payload.push_back(track & 0xFF);
-	payload.push_back((track >> 8) & 0xFF);
-
-	unsigned short rudderLimit; //0.0001 radians
-	payload.push_back(rudderLimit & 0xFF);
-	payload.push_back((rudderLimit >> 8) & 0xFF);
-
-	unsigned short offHeadingLimit; // 0.0001 radians
-	payload.push_back(offHeadingLimit & 0xFF);
-	payload.push_back((offHeadingLimit >> 8) & 0xFF);
-
-	short radiusOfTurn; // 0.0001 radians
-	payload.push_back(radiusOfTurn & 0xFF);
-	payload.push_back((radiusOfTurn >> 8) & 0xFF);
-
-	short rateOfTurn; // 3.125e-05
-	payload.push_back(rateOfTurn & 0xFF);
-	payload.push_back((rateOfTurn >> 8) & 0xFF);
-
-	short offTrackLimit; //in metres (or is it 0.01 m)??
-	payload.push_back(offTrackLimit & 0xFF);
-	payload.push_back((offTrackLimit >> 8) & 0xFF);
-
-	unsigned short vesselHeading; // 0.0001 radians
-	payload.push_back(vesselHeading & 0xFF);
-	payload.push_back((vesselHeading >> 8) & 0xFF);
-
-}
+//void TwoCanAutopilot::EncodePGN127237(void) {
+//
+//	std::vector<byte> payload;
+//
+//	byte rudderLimitExceeded; // 0 - No, 1 - Yes, 2 - Error, 3 - Unavailable
+//	byte offHeadingLimitExceeded; // 0 - No, 1 - Yes, 2 - Error, 3 - Unavailable
+//	byte offTrackLimitExceeded;
+//	byte overRide;
+//	payload.push_back(((rudderLimitExceeded << 6) & 0xC0) | ((offHeadingLimitExceeded << 4) & 0x30) |
+//		((offTrackLimitExceeded << 2) & 0x0C) | (overRide & 0x03));
+//
+//	byte steeringMode;
+//	// 0 - Main Steering
+//	// 1 - Non-Follow-up Device
+//	// 2 - Follow-up Device
+//	// 3 - Heading Control Standalone
+//	// 4 - Heading Control
+//	// 5 - Track Control
+//
+//	byte turnMode;
+//	// 0 - Rudder Limit controlled
+//	// 1 - turn rate controlled
+//	// 2 - radius controlled
+//
+//	byte headingReference;
+//	// 0 - True
+//	// 1 - Magnetic
+//	// 2 - Error
+//	// 3 - Null
+//
+//	payload.push_back(((steeringMode << 5) & 0xE0) | ((turnMode << 2) & 0x1C) | (headingReference & 0x03));
+//
+//	byte commandedRudderDirection;
+//	// 0 - No Order
+//	// 1 - Move to starboard
+//	// 2 - Move to port
+//
+//	payload.push_back(0xF8 | (commandedRudderDirection & 0x03));
+//
+//	short commandedRudderAngle; //0.0001 radians
+//	payload.push_back(commandedRudderAngle & 0xFF);
+//	payload.push_back((commandedRudderAngle >> 8) & 0xFF);
+//
+//	unsigned short headingToSteer; //0.0001 radians
+//	payload.push_back(headingToSteer & 0xFF);
+//	payload.push_back((headingToSteer >> 8) & 0xFF);
+//
+//	unsigned short track; //0.0001 radians
+//	payload.push_back(track & 0xFF);
+//	payload.push_back((track >> 8) & 0xFF);
+//
+//	unsigned short rudderLimit; //0.0001 radians
+//	payload.push_back(rudderLimit & 0xFF);
+//	payload.push_back((rudderLimit >> 8) & 0xFF);
+//
+//	unsigned short offHeadingLimit; // 0.0001 radians
+//	payload.push_back(offHeadingLimit & 0xFF);
+//	payload.push_back((offHeadingLimit >> 8) & 0xFF);
+//
+//	short radiusOfTurn; // 0.0001 radians
+//	payload.push_back(radiusOfTurn & 0xFF);
+//	payload.push_back((radiusOfTurn >> 8) & 0xFF);
+//
+//	short rateOfTurn; // 3.125e-05
+//	payload.push_back(rateOfTurn & 0xFF);
+//	payload.push_back((rateOfTurn >> 8) & 0xFF);
+//
+//	short offTrackLimit; //in metres (or is it 0.01 m)??
+//	payload.push_back(offTrackLimit & 0xFF);
+//	payload.push_back((offTrackLimit >> 8) & 0xFF);
+//
+//	unsigned short vesselHeading; // 0.0001 radians
+//	payload.push_back(vesselHeading & 0xFF);
+//	payload.push_back((vesselHeading >> 8) & 0xFF);
+//
+//}
 
 // Simnet Wind Angle
-void EncodePGN65431(int windAngle) {
-	std::vector<byte>payload;
-
-	payload.push_back(0x41); // This is the usual manufacturer code/industry code
-	payload.push_back(0x9F);
-	payload.push_back(0xFF);
-	payload.push_back(0xFF);
-	payload.push_back(0x03); // command
-	payload.push_back(0xFF);
-	payload.push_back(windAngle & 0xFF); // wind angle to be expressed in tenths of radians
-	payload.push_back((windAngle >> 8) & 0xFF);
-}
+//void EncodePGN65431(int windAngle) {
+//	std::vector<byte>payload;
+//
+//	payload.push_back(0x41); // This is the usual manufacturer code/industry code
+//	payload.push_back(0x9F);
+//	payload.push_back(0xFF);
+//	payload.push_back(0xFF);
+//	payload.push_back(0x03); // command
+//	payload.push_back(0xFF);
+//	payload.push_back(windAngle & 0xFF); // wind angle to be expressed in tenths of radians
+//	payload.push_back((windAngle >> 8) & 0xFF);
+//}
 
 	//0x41 0x9F 0xFF 0xFF 0x03 0xFF 0x18 0x95
 	//	17:39 : 25 : 858  PGN : 65341, Source : 3, Destination : 255
