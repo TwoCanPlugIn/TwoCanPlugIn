@@ -43,7 +43,7 @@
 #include "twocansettings.h"
 
 // Waypoint List Control Sorting
-int wxCALLBACK SortWaypoints(long item1, long item2, long sortData) {
+int wxCALLBACK SortWaypoints(wxIntPtr item1, wxIntPtr item2, wxIntPtr sortData) {
 	WaypointSorting* waypointSorting = (WaypointSorting*)sortData;
 	wxString item1Text = waypointSorting->listCtrl->GetItemText(item1, 0);
 	wxString item2Text = waypointSorting->listCtrl->GetItemText(item2, 0);

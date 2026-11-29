@@ -15,7 +15,7 @@
 // You should have received a copy of the GNU General Public License
 // along with TwoCan. If not, see <https://www.gnu.org/licenses/>.
 //
-// NMEA2000Â® is a registered Trademark of the National Marine Electronics Association
+// NMEA2000® is a registered Trademark of the National Marine Electronics Association
 
 #ifndef TWOCAN_SETTINGS_H
 #define TWOCAN_SETTINGS_H
@@ -242,7 +242,7 @@ typedef struct {
 } WaypointSorting;
 
 // The List Control Callback function to implement sorting
-int wxCALLBACK SortWaypoints(long  item1, long item2, long sortingData);
+int wxCALLBACK SortWaypoints(wxIntPtr  item1, wxIntPtr item2, wxIntPtr sortingData);
 
 class TwoCanSettings : public TwoCanSettingsBase
 {
