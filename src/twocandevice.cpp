@@ -15,7 +15,7 @@
 // You should have received a copy of the GNU General Public License
 // along with TwoCan. If not, see <https://www.gnu.org/licenses/>.
 //
-// NMEA2000® is a registered Trademark of the National Marine Electronics Association
+// NMEA2000� is a registered Trademark of the National Marine Electronics Association
 
 // Project: TwoCan Plugin
 // Description: NMEA 2000 plugin for OpenCPN
@@ -722,7 +722,8 @@ int TwoCanDevice::ReadWindowsDriver() {
 			if (eventResult == WAIT_OBJECT_0) {
 				// BUG BUG REMOVE Measure the wait time
 				//OutputDebugString(L"Signalled\n");
-				chronoStart = std::chrono::high_resolution_clock::now();
+				chronoStart = std::chrono::steady_clock::now();
+
 
 				// Signaled that a valid CAN Frame has been received
 
@@ -1074,7 +1075,7 @@ int TwoCanDevice::MapAppendEntry(const CanHeader header, const byte *data, const
 	else {
 
 		// BUG BUG REMOVE
-		OutputDebugString(wxString::Format("Dropped Message: %d, %02X\n", header.pgn, data[0]));
+		//OutputDebugString(wxString::Format("Dropped Message: %d, %02X\n", header.pgn, data[0]));
 		// This is not the next frame in the sequence and not a start frame
 		// We've dropped an intermedite frame, so free the slot and do no further processing
 		free(fastMessages[position].data);
@@ -1480,15 +1481,15 @@ void TwoCanDevice::ParseMessage(const CanHeader header, const byte *payload) {
 		wxLogMessage(_T("TwoCan Node, Serial Number: %s"), productInformation.serialNumber);
 #endif
 		// BUG BUG REMOVE
-		OutputDebugString(wxString::Format("TwoCan Node, Network Address %d", header.source));
-		OutputDebugString(wxString::Format("TwoCan Node, DB Ver: %d", productInformation.dataBaseVersion));
-		OutputDebugString(wxString::Format("TwoCan Node, Product Code: %d", productInformation.productCode));
-		OutputDebugString(wxString::Format("TwoCan Node, Cert Level: %d", productInformation.certificationLevel));
-		OutputDebugString(wxString::Format("TwoCan Node, Load Level: %d", productInformation.loadEquivalency));
-		OutputDebugString(wxString::Format("TwoCan Node, Model ID: %s", productInformation.modelId));
-		OutputDebugString(wxString::Format("TwoCan Node, Model Version: %s", productInformation.modelVersion));
-		OutputDebugString(wxString::Format("TwoCan Node, Software Version: %s", productInformation.softwareVersion));
-		OutputDebugString(wxString::Format("TwoCan Node, Serial Number: %s", productInformation.serialNumber));
+		//OutputDebugString(wxString::Format("TwoCan Node, Network Address %d", header.source));
+		//OutputDebugString(wxString::Format("TwoCan Node, DB Ver: %d", productInformation.dataBaseVersion));
+		//OutputDebugString(wxString::Format("TwoCan Node, Product Code: %d", productInformation.productCode));
+		//OutputDebugString(wxString::Format("TwoCan Node, Cert Level: %d", productInformation.certificationLevel));
+		//OutputDebugString(wxString::Format("TwoCan Node, Load Level: %d", productInformation.loadEquivalency));
+		//OutputDebugString(wxString::Format("TwoCan Node, Model ID: %s", productInformation.modelId));
+		//OutputDebugString(wxString::Format("TwoCan Node, Model Version: %s", productInformation.modelVersion));
+		//OutputDebugString(wxString::Format("TwoCan Node, Software Version: %s", productInformation.softwareVersion));
+		//OutputDebugString(wxString::Format("TwoCan Node, Serial Number: %s", productInformation.serialNumber));
 		
 		// Maintain the map of the NMEA 2000 network.
 		networkMap[header.source].productInformation = productInformation;
@@ -1744,7 +1745,7 @@ void TwoCanDevice::ParseMessage(const CanHeader header, const byte *payload) {
 
 	case 130074: // Route & Waypoint service - Waypoint List
 		// BUG BUG REMOVE
-		OutputDebugString(L"Waypoint PGN");
+		//OutputDebugString(L"Waypoint PGN");
 
 		if (enableWaypoint == TRUE) {
 			result = DecodePGN130074(payload, &nmeaSentences);
@@ -1790,10 +1791,11 @@ void TwoCanDevice::ParseMessage(const CanHeader header, const byte *payload) {
 	case 130820: // Manufacturer Proprietary Fast Frame - only interested for Fusion Media Player integration
 		if (enableMusic) {
 
-			OutputDebugString(L"130820\n");
+			//OutputDebugString(L"130820\n");
 			result = DecodePGN130820(payload, &nmeaSentences);
 
-			chronoEnd = std::chrono::high_resolution_clock::now();
+			chronoEnd = std::chrono::steady_clock::now();
+
 			chronoDuration = std::chrono::duration_cast<std::chrono::milliseconds>(chronoEnd - chronoStart).count();
 			
 			//OutputDebugString(wxString::Format("Fusion Media: %d\n", chronoDuration));
@@ -2987,7 +2989,7 @@ bool TwoCanDevice::DecodePGN127251(const byte *payload, std::vector<wxString> *n
 }
 
 // Decode PGN 127257 NMEA Attitude
-// $--XDR,a,x.x,a,c--c,...…………...a,x.x,a,c--c*hh<CR><LF>
+// $--XDR,a,x.x,a,c--c,...????...a,x.x,a,c--c*hh<CR><LF>
 //        |  |  |   |      |        |
 //        |  |  |   |      |      Transducer 'n'1
 //        |  |  |   |   Data for variable # of transducers
@@ -4445,7 +4447,7 @@ bool TwoCanDevice::DecodePGN129284(const byte * payload, std::vector<wxString> *
 }
 
 // Decode PGN 129285 Route and Waypoint Information
-// $--RTE,x.x,x.x,a,c--c,c--c, ..……... c--c*hh<CR><LF>
+// $--RTE,x.x,x.x,a,c--c,c--c, ..??... c--c*hh<CR><LF>
 // and 
 // $--WPL,llll.ll,a,yyyyy.yy,a,c--c
 bool TwoCanDevice::DecodePGN129285(const byte * payload, std::vector<wxString> *nmeaSentences) {

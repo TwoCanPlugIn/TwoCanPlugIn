@@ -15,7 +15,7 @@
 // You should have received a copy of the GNU General Public License
 // along with TwoCan. If not, see <https://www.gnu.org/licenses/>.
 //
-// NMEA2000ï¿½ is a registered Trademark of the National Marine Electronics Association
+// NMEA2000® is a registered Trademark of the National Marine Electronics Association
 
 #ifndef TWOCAN_ENCODER_H
 #define TWOCAN_ENCODER_H
@@ -39,6 +39,7 @@
 #include <bitset>
 #include <iostream>
 #include <functional>
+#include <ctime>
 //#include <bits/stdc++.h> 
 //#include <typeinfo>
 

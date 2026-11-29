@@ -15,7 +15,7 @@
 // You should have received a copy of the GNU General Public License
 // along with TwoCan. If not, see <https://www.gnu.org/licenses/>.
 //
-// NMEA2000Â® is a registered Trademark of the National Marine Electronics Association
+// NMEA2000® is a registered Trademark of the National Marine Electronics Association
 
 
 // Project: TwoCan Plugin
@@ -695,6 +695,7 @@ wxString driversFolder = pluginDataFolder +  _T("drivers") + wxFileName::GetPath
 
 	// Add socketcand interfaces discovered on the network
 	// Should return something like socketcand://192.168.1.20:29536/can0"
+    /*
 	std::vector<wxString> socketCandAdapters = TwoCanSocketCand::ListCanInterfaces();
 
 	for (auto it = socketCandAdapters.begin(); it != socketCandAdapters.end(); ++it) {
@@ -708,7 +709,7 @@ wxString driversFolder = pluginDataFolder +  _T("drivers") + wxFileName::GetPath
 			adapters[display] = connection;
 		}
 	}
-	
+	*/
 #endif
 
 #if defined (__APPLE__) && defined (__MACH__)
